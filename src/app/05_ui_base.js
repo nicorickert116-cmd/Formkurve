@@ -228,6 +228,22 @@ function ReorderList({ items, keyOf, onMove, render }) {
   })}</div>`;
 }
 function moveIn(arr, from, to) { const [x] = arr.splice(from, 1); arr.splice(to, 0, x); }
+/* „Beste Reihenfolge“: zeigt, ob die Reihenfolge besser geht, sortiert auf Knopfdruck, mit Rückgängig.
+   list wird direkt umsortiert (gleiche Objekte, nur andere Reihenfolge), danach save(). fixed: Übungen, die bleiben, wo sie sind. */
+function BestOrder({ list, save, fixed, color }) {
+  const [undo, setUndo] = useState(null);
+  if (!list || list.length < 2) return null;
+  const adv = orderAdvice(list, fixed);
+  const put = arr => { list.splice(0, list.length, ...arr); save(); };
+  if (undo && adv.ok) return html`<div class=${'bo t-' + (color || 'push')} role="status">
+    <span class="okdot">${I.check}</span>
+    <span class="grow"><b class="small">Beste Reihenfolge eingestellt</b><span class="tiny muted bo-why">${ORDER_WHY}</span></span>
+    <button class="btn sm ghost" onClick=${() => { put(undo); setUndo(null); }}>Rückgängig</button></div>`;
+  if (adv.ok) return html`<p class="tiny faint bo-ok"><span class="good" aria-hidden="true">✓</span> Beste Reihenfolge</p>`;
+  return html`<div class=${'bo t-' + (color || 'push')}>
+    <span class="grow"><b class="small">Bessere Reihenfolge möglich</b><span class="tiny muted bo-why">${adv.why}</span></span>
+    <button class="btn sm c" onClick=${() => { setUndo(list.slice()); put(adv.best); }}>Beste Reihenfolge</button></div>`;
+}
 function OrderSheet({ onClose }) {
   const a = S.active, t = tpl(a && a.tpl);
   const [, force] = useState(0);
@@ -242,6 +258,7 @@ function OrderSheet({ onClose }) {
   return html`<${Sheet} onClose=${onClose} label="Reihenfolge">
     <h2 class="h2">Reihenfolge</h2>
     <p class="small muted" style="margin:0">Halte den Griff <span class="inl">${I.grip}</span> und zieh die Übung an ihren neuen Platz.</p>
+    <${BestOrder} list=${a.ex} color=${a.color} fixed=${e => e.sets.some(s => s.done)} save=${() => { touch(); force(n => n + 1); }} />
     <${ReorderList} items=${a.ex} keyOf=${e => e.id} onMove=${(f, to) => { moveIn(a.ex, f, to); touch(); force(n => n + 1); }}
       render=${(e, k, h) => { const dn = e.sets.filter(s => s.done).length; return html`<div class="order-row">${h}<span class="grow"><b>${e.name}</b><div class="tiny faint">${dn ? dn + ' von ' + e.sets.length + ' Sätzen erledigt' : e.sets.length + ' Sätze'}</div></span>${dn === e.sets.length ? html`<span class="okdot">${I.check}</span>` : null}</div>`; }} />
     ${differs && t ? html`<div class="stack" style="gap:8px"><button class="btn primary block" onClick=${savePlan}>Auch im Plan speichern</button><button class="btn block" onClick=${onClose}>Nur für heute</button></div>`

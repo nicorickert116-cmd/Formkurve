@@ -450,6 +450,14 @@ details.more[open] summary::after{transform:rotate(-135deg) translateY(-1px)}
 .pd-box{flex:none;width:24px;height:24px;border-radius:7px;border:2px solid var(--line);display:grid;place-items:center;color:var(--on-c)}
 .pd-box.on{background:var(--c);border-color:var(--c)}
 .pd-box svg{width:16px;height:16px}
+/* Beste Reihenfolge */
+.bo{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:11px 12px;margin:4px 0 10px;border-radius:12px;background:var(--c-soft);border:1px solid var(--c-line)}
+.bo .grow{min-width:170px}
+.bo b{display:block;font-weight:700}
+.bo-why{display:block;margin-top:2px;line-height:1.35}
+.bo .btn{flex:none}
+.bo-ok{display:flex;align-items:center;gap:6px;margin:0 0 4px}
+.bo .okdot{background:var(--surface)}
 </style>
 </head>
 <body>
@@ -688,6 +696,56 @@ const isManual = e => e.restManual === true || (e.restManual == null && e.rest !
 function setReps(x) { return x.rl != null && x.rr != null ? x.rl + x.rr : x.r || 0; }
 /* Grund- oder Isolationsübung: eigene Angabe, sonst Bibliothek, sonst Langhantel/Körpergewicht = Grundübung */
 function exTyp(e) { if (e && (e.typ === 'grund' || e.typ === 'iso')) return e.typ; const x = e && libEx(e.id); if (x) return x.typ; return e && (e.bar || e.bw) ? 'grund' : 'iso'; }
+
+/* ---------- Beste Reihenfolge ----------
+   Nur feste Regeln aus der Trainingslehre, sonst bleibt deine Reihenfolge:
+   Schnellkraft (Ganzkörper) zuerst, Bauch zum Schluss, Grundübungen vor Isolation,
+   Hilfsmuskeln nach dem Hauptmuskel (Bizeps nach Rücken, Trizeps und Schulterdrücken nach Brust, Trizeps nach Schulterdrücken),
+   gleicher Muskel: schwerere Übung (weniger Wiederholungen) zuerst, beim Bauch Halteübungen ans Ende. */
+const ORDER_HELP = { 'Rücken': ['Bizeps'], Brust: ['Trizeps', 'Schultern'], Schultern: ['Trizeps'] };
+function orderLoad(e) { if (exGroup(e) === 'Rumpf') return isSec(e) ? 1 : 0; return isSec(e) ? 999 : Number(e.lo) || 0; }
+/* gehört x vor y? */
+function mustBefore(x, y) {
+  const gx = exGroup(x), gy = exGroup(y), tx = exTyp(x), ty = exTyp(y);
+  if ((gx === 'Ganzkörper') !== (gy === 'Ganzkörper')) return gx === 'Ganzkörper';
+  if ((gx === 'Rumpf') !== (gy === 'Rumpf')) return gy === 'Rumpf';
+  if (gx !== 'Ganzkörper' && gx !== 'Rumpf' && tx === 'grund' && ty === 'iso') return true;
+  if (tx === 'grund' && (ORDER_HELP[gx] || []).includes(gy)) return true;
+  return !!gx && gx === gy && (tx === ty || gx === 'Rumpf') && orderLoad(x) < orderLoad(y);
+}
+/* jeweils die früheste Übung nehmen, vor die nichts mehr gehört: so wenig umstellen wie nötig */
+function bestOrder(list) {
+  const rest = list.slice(), out = [];
+  while (rest.length) {
+    const i = rest.findIndex(y => !rest.some(x => x !== y && mustBefore(x, y)));
+    out.push(rest.splice(i < 0 ? 0 : i, 1)[0]);
+  }
+  return out;
+}
+const ORDER_WHY = 'Grundübungen zuerst, Arme nach Rücken, Brust und Schultern, Bauch zum Schluss.';
+const ORDER_SUBJ = { Bizeps: ['Der Bizeps hilft', 'wäre'], Trizeps: ['Der Trizeps hilft', 'wäre'], Schultern: ['Die Schultern helfen', 'wären'] };
+const ORDER_AT = { 'Rücken': 'beim Rückentraining', Brust: 'beim Brusttraining', Schultern: 'beim Schulterdrücken' };
+/* der wichtigste Grund, warum eine Übung weiter nach hinten gehört */
+function orderWhy(list) {
+  let best = null;
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+    const y = list[i], x = list[j]; if (!mustBefore(x, y)) continue;
+    const gx = exGroup(x), gy = exGroup(y), tx = exTyp(x), ty = exTyp(y);
+    let p, txt;
+    if (tx === 'grund' && (ORDER_HELP[gx] || []).includes(gy) && (gy !== 'Schultern' || ty === 'grund')) { p = 5; txt = `${ORDER_SUBJ[gy][0]} ${ORDER_AT[gx]} mit und ${ORDER_SUBJ[gy][1]} sonst schon müde.`; }
+    else if (gy === 'Rumpf' && gx !== 'Rumpf') { p = 4; txt = 'Der Bauch hält dich bei den anderen Übungen stabil und kommt deshalb zum Schluss.'; }
+    else if (gx === 'Ganzkörper' && gy !== 'Ganzkörper') { p = 3; txt = 'Schnellkraft-Übungen brauchen frische Muskeln und kommen zuerst.'; }
+    else if (tx === 'grund' && ty === 'iso') { p = 3; txt = 'Grundübungen brauchen die meiste Kraft und kommen zuerst.'; }
+    else { p = 1; txt = isSec(y) ? 'Halteübungen kommen ans Ende.' : 'Die schwerere Übung kommt zuerst.'; }
+    if (!best || p > best.p) best = { p, txt: `Erst ${x.name || 'die andere Übung'}, dann ${y.name || 'diese Übung'}. ${txt}` };
+  }
+  return best ? best.txt : ORDER_WHY;
+}
+function orderAdvice(list, fixed) {
+  const keep = fixed ? list.filter(fixed) : [], free = fixed ? list.filter(e => !fixed(e)) : list.slice();
+  const best = [...keep, ...bestOrder(free)];
+  return { best, ok: best.every((e, i) => e === list[i]), why: orderWhy(free) };
+}
 
 /* ---------- plan presets ---------- */
 const BOX_DEF = { rounds: 6, round: 180, rest: 60, warn: 10, prep: 10, art: 'Sandsack' };
@@ -2051,6 +2109,22 @@ function ReorderList({ items, keyOf, onMove, render }) {
   })}</div>`;
 }
 function moveIn(arr, from, to) { const [x] = arr.splice(from, 1); arr.splice(to, 0, x); }
+/* „Beste Reihenfolge“: zeigt, ob die Reihenfolge besser geht, sortiert auf Knopfdruck, mit Rückgängig.
+   list wird direkt umsortiert (gleiche Objekte, nur andere Reihenfolge), danach save(). fixed: Übungen, die bleiben, wo sie sind. */
+function BestOrder({ list, save, fixed, color }) {
+  const [undo, setUndo] = useState(null);
+  if (!list || list.length < 2) return null;
+  const adv = orderAdvice(list, fixed);
+  const put = arr => { list.splice(0, list.length, ...arr); save(); };
+  if (undo && adv.ok) return html`<div class=${'bo t-' + (color || 'push')} role="status">
+    <span class="okdot">${I.check}</span>
+    <span class="grow"><b class="small">Beste Reihenfolge eingestellt</b><span class="tiny muted bo-why">${ORDER_WHY}</span></span>
+    <button class="btn sm ghost" onClick=${() => { put(undo); setUndo(null); }}>Rückgängig</button></div>`;
+  if (adv.ok) return html`<p class="tiny faint bo-ok"><span class="good" aria-hidden="true">✓</span> Beste Reihenfolge</p>`;
+  return html`<div class=${'bo t-' + (color || 'push')}>
+    <span class="grow"><b class="small">Bessere Reihenfolge möglich</b><span class="tiny muted bo-why">${adv.why}</span></span>
+    <button class="btn sm c" onClick=${() => { setUndo(list.slice()); put(adv.best); }}>Beste Reihenfolge</button></div>`;
+}
 function OrderSheet({ onClose }) {
   const a = S.active, t = tpl(a && a.tpl);
   const [, force] = useState(0);
@@ -2065,6 +2139,7 @@ function OrderSheet({ onClose }) {
   return html`<${Sheet} onClose=${onClose} label="Reihenfolge">
     <h2 class="h2">Reihenfolge</h2>
     <p class="small muted" style="margin:0">Halte den Griff <span class="inl">${I.grip}</span> und zieh die Übung an ihren neuen Platz.</p>
+    <${BestOrder} list=${a.ex} color=${a.color} fixed=${e => e.sets.some(s => s.done)} save=${() => { touch(); force(n => n + 1); }} />
     <${ReorderList} items=${a.ex} keyOf=${e => e.id} onMove=${(f, to) => { moveIn(a.ex, f, to); touch(); force(n => n + 1); }}
       render=${(e, k, h) => { const dn = e.sets.filter(s => s.done).length; return html`<div class="order-row">${h}<span class="grow"><b>${e.name}</b><div class="tiny faint">${dn ? dn + ' von ' + e.sets.length + ' Sätzen erledigt' : e.sets.length + ' Sätze'}</div></span>${dn === e.sets.length ? html`<span class="okdot">${I.check}</span>` : null}</div>`; }} />
     ${differs && t ? html`<div class="stack" style="gap:8px"><button class="btn primary block" onClick=${savePlan}>Auch im Plan speichern</button><button class="btn block" onClick=${onClose}>Nur für heute</button></div>`
@@ -3264,7 +3339,7 @@ function Plan() {
         <p class="tiny faint" style="margin:0">„Plan neu einrichten“ behält deine Trainings im Verlauf.</p>
       </div></details>
     </section>
-    <p class="tiny faint" style="text-align:center;margin:6px 0 0">Formkurve 1.8.0</p>
+    <p class="tiny faint" style="text-align:center;margin:6px 0 0">Formkurve 1.9.0</p>
   </div>`;
 }
 /* ---------- fertige Einheiten ---------- */
@@ -3316,6 +3391,7 @@ function TplSheet({ id, openId, onClose }) {
     ${t.kind === 'kraft' && html`<div class="stack" style="gap:0">
       <div class="eyebrow" style="margin-bottom:4px">Übungen</div>
       ${!t.exercises.length && html`<p class="small muted" style="margin:6px 0">Noch keine Übungen. Füge welche aus der Bibliothek hinzu.</p>`}
+      <${BestOrder} list=${t.exercises} color=${t.color} save=${ch} key=${'bo' + t.id} />
       ${t.exercises.length > 1 && html`<p class="tiny faint" style="margin:0 0 4px">Reihenfolge ändern: Griff <span class="inl">${I.grip}</span> halten und ziehen.</p>`}
       <${ReorderList} items=${t.exercises} keyOf=${e => e.id} onMove=${(f, to) => { moveIn(t.exercises, f, to); ch(); }} render=${(e, i, grip) => html`<div class="edit-ex">
         <div class="row">${grip}<button class="grow" style="text-align:left" aria-expanded=${openEx === e.id ? 'true' : 'false'} onClick=${() => setOpenEx(openEx === e.id ? null : e.id)}>

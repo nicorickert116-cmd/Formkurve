@@ -135,6 +135,56 @@ function setReps(x) { return x.rl != null && x.rr != null ? x.rl + x.rr : x.r ||
 /* Grund- oder Isolationsübung: eigene Angabe, sonst Bibliothek, sonst Langhantel/Körpergewicht = Grundübung */
 function exTyp(e) { if (e && (e.typ === 'grund' || e.typ === 'iso')) return e.typ; const x = e && libEx(e.id); if (x) return x.typ; return e && (e.bar || e.bw) ? 'grund' : 'iso'; }
 
+/* ---------- Beste Reihenfolge ----------
+   Nur feste Regeln aus der Trainingslehre, sonst bleibt deine Reihenfolge:
+   Schnellkraft (Ganzkörper) zuerst, Bauch zum Schluss, Grundübungen vor Isolation,
+   Hilfsmuskeln nach dem Hauptmuskel (Bizeps nach Rücken, Trizeps und Schulterdrücken nach Brust, Trizeps nach Schulterdrücken),
+   gleicher Muskel: schwerere Übung (weniger Wiederholungen) zuerst, beim Bauch Halteübungen ans Ende. */
+const ORDER_HELP = { 'Rücken': ['Bizeps'], Brust: ['Trizeps', 'Schultern'], Schultern: ['Trizeps'] };
+function orderLoad(e) { if (exGroup(e) === 'Rumpf') return isSec(e) ? 1 : 0; return isSec(e) ? 999 : Number(e.lo) || 0; }
+/* gehört x vor y? */
+function mustBefore(x, y) {
+  const gx = exGroup(x), gy = exGroup(y), tx = exTyp(x), ty = exTyp(y);
+  if ((gx === 'Ganzkörper') !== (gy === 'Ganzkörper')) return gx === 'Ganzkörper';
+  if ((gx === 'Rumpf') !== (gy === 'Rumpf')) return gy === 'Rumpf';
+  if (gx !== 'Ganzkörper' && gx !== 'Rumpf' && tx === 'grund' && ty === 'iso') return true;
+  if (tx === 'grund' && (ORDER_HELP[gx] || []).includes(gy)) return true;
+  return !!gx && gx === gy && (tx === ty || gx === 'Rumpf') && orderLoad(x) < orderLoad(y);
+}
+/* jeweils die früheste Übung nehmen, vor die nichts mehr gehört: so wenig umstellen wie nötig */
+function bestOrder(list) {
+  const rest = list.slice(), out = [];
+  while (rest.length) {
+    const i = rest.findIndex(y => !rest.some(x => x !== y && mustBefore(x, y)));
+    out.push(rest.splice(i < 0 ? 0 : i, 1)[0]);
+  }
+  return out;
+}
+const ORDER_WHY = 'Grundübungen zuerst, Arme nach Rücken, Brust und Schultern, Bauch zum Schluss.';
+const ORDER_SUBJ = { Bizeps: ['Der Bizeps hilft', 'wäre'], Trizeps: ['Der Trizeps hilft', 'wäre'], Schultern: ['Die Schultern helfen', 'wären'] };
+const ORDER_AT = { 'Rücken': 'beim Rückentraining', Brust: 'beim Brusttraining', Schultern: 'beim Schulterdrücken' };
+/* der wichtigste Grund, warum eine Übung weiter nach hinten gehört */
+function orderWhy(list) {
+  let best = null;
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+    const y = list[i], x = list[j]; if (!mustBefore(x, y)) continue;
+    const gx = exGroup(x), gy = exGroup(y), tx = exTyp(x), ty = exTyp(y);
+    let p, txt;
+    if (tx === 'grund' && (ORDER_HELP[gx] || []).includes(gy) && (gy !== 'Schultern' || ty === 'grund')) { p = 5; txt = `${ORDER_SUBJ[gy][0]} ${ORDER_AT[gx]} mit und ${ORDER_SUBJ[gy][1]} sonst schon müde.`; }
+    else if (gy === 'Rumpf' && gx !== 'Rumpf') { p = 4; txt = 'Der Bauch hält dich bei den anderen Übungen stabil und kommt deshalb zum Schluss.'; }
+    else if (gx === 'Ganzkörper' && gy !== 'Ganzkörper') { p = 3; txt = 'Schnellkraft-Übungen brauchen frische Muskeln und kommen zuerst.'; }
+    else if (tx === 'grund' && ty === 'iso') { p = 3; txt = 'Grundübungen brauchen die meiste Kraft und kommen zuerst.'; }
+    else { p = 1; txt = isSec(y) ? 'Halteübungen kommen ans Ende.' : 'Die schwerere Übung kommt zuerst.'; }
+    if (!best || p > best.p) best = { p, txt: `Erst ${x.name || 'die andere Übung'}, dann ${y.name || 'diese Übung'}. ${txt}` };
+  }
+  return best ? best.txt : ORDER_WHY;
+}
+function orderAdvice(list, fixed) {
+  const keep = fixed ? list.filter(fixed) : [], free = fixed ? list.filter(e => !fixed(e)) : list.slice();
+  const best = [...keep, ...bestOrder(free)];
+  return { best, ok: best.every((e, i) => e === list[i]), why: orderWhy(free) };
+}
+
 /* ---------- plan presets ---------- */
 const BOX_DEF = { rounds: 6, round: 180, rest: 60, warn: 10, prep: 10, art: 'Sandsack' };
 const RUN_DEF = { act: 'Laufen', art: 'Locker', km: 5 };

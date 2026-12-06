@@ -249,7 +249,7 @@ function Plan() {
         <p class="tiny faint" style="margin:0">„Plan neu einrichten“ behält deine Trainings im Verlauf.</p>
       </div></details>
     </section>
-    <p class="tiny faint" style="text-align:center;margin:6px 0 0">Formkurve 1.8.0</p>
+    <p class="tiny faint" style="text-align:center;margin:6px 0 0">Formkurve 1.9.0</p>
   </div>`;
 }
 /* ---------- fertige Einheiten ---------- */
@@ -301,6 +301,7 @@ function TplSheet({ id, openId, onClose }) {
     ${t.kind === 'kraft' && html`<div class="stack" style="gap:0">
       <div class="eyebrow" style="margin-bottom:4px">Übungen</div>
       ${!t.exercises.length && html`<p class="small muted" style="margin:6px 0">Noch keine Übungen. Füge welche aus der Bibliothek hinzu.</p>`}
+      <${BestOrder} list=${t.exercises} color=${t.color} save=${ch} key=${'bo' + t.id} />
       ${t.exercises.length > 1 && html`<p class="tiny faint" style="margin:0 0 4px">Reihenfolge ändern: Griff <span class="inl">${I.grip}</span> halten und ziehen.</p>`}
       <${ReorderList} items=${t.exercises} keyOf=${e => e.id} onMove=${(f, to) => { moveIn(t.exercises, f, to); ch(); }} render=${(e, i, grip) => html`<div class="edit-ex">
         <div class="row">${grip}<button class="grow" style="text-align:left" aria-expanded=${openEx === e.id ? 'true' : 'false'} onClick=${() => setOpenEx(openEx === e.id ? null : e.id)}>

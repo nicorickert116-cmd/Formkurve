@@ -425,3 +425,11 @@ details.more[open] summary::after{transform:rotate(-135deg) translateY(-1px)}
 .pd-box{flex:none;width:24px;height:24px;border-radius:7px;border:2px solid var(--line);display:grid;place-items:center;color:var(--on-c)}
 .pd-box.on{background:var(--c);border-color:var(--c)}
 .pd-box svg{width:16px;height:16px}
+/* Beste Reihenfolge */
+.bo{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:11px 12px;margin:4px 0 10px;border-radius:12px;background:var(--c-soft);border:1px solid var(--c-line)}
+.bo .grow{min-width:170px}
+.bo b{display:block;font-weight:700}
+.bo-why{display:block;margin-top:2px;line-height:1.35}
+.bo .btn{flex:none}
+.bo-ok{display:flex;align-items:center;gap:6px;margin:0 0 4px}
+.bo .okdot{background:var(--surface)}
