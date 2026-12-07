@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#06090A">
+<meta name="robots" content="noindex">
+<title>Formkurve · Avatar-Labor</title>
+<script>
+/* Schutz: Der Service Worker der Formkurve-App (Scope /Formkurve/) liefert für jede Navigation seine
+   gespeicherte index.html aus und legt dabei fremde Seiten unter ./index.html ab. Falls diese Laborseite
+   dort gelandet ist und gerade anstelle der App angezeigt wird, stellen wir die App-Seite aus dem Cache
+   wieder her und laden neu. Die Trainingsdaten (IndexedDB/localStorage) werden nie angefasst. */
+(function () {
+  var LAB = /\/labs\/avatar\/(index\.html)?$/;
+  window.__labOk = LAB.test(location.pathname);
+  if (!('caches' in window)) return;
+  // Ordner der App: hier /Formkurve/ (bzw. der Ordner, in dem diese Seite fälschlich angezeigt wird)
+  var base = window.__labOk ? location.pathname.replace(LAB, '/') : location.pathname.replace(/[^/]*$/, '');
+  var isApp = function (r) { return r && r.ok ? r.clone().text().then(function (t) { return t.indexOf('Avatar-Labor') < 0 ? r : null; }) : null; };
+  function repair() {
+    // frische App-Seite aus dem Netz, sonst die beim Installieren gespeicherte Kopie (Schlüssel „./“)
+    var net = null, getNet = function () { return net || (net = fetch(base, { cache: 'no-store' }).then(isApp).catch(function () { return null; })); };
+    return caches.keys().then(function (keys) {
+      return Promise.all(keys.filter(function (k) { return k.indexOf('formkurve-v') === 0; }).map(function (k) {
+        return caches.open(k).then(function (c) {
+          return c.match(base + 'index.html').then(function (cur) {
+            if (!cur) return;
+            return cur.clone().text().then(function (t) {
+              if (t.indexOf('Avatar-Labor') < 0) return;        // App-Seite ist in Ordnung
+              return getNet().then(function (r) { return r || c.match(base).then(isApp); })
+                .then(function (r) { return r && c.put(base + 'index.html', r.clone()); });
+            });
+          });
+        });
+      }));
+    }).catch(function () {});
+  }
+  if (window.__labOk) { repair(); return; }
+  document.documentElement.style.background = '#0D0F12';
+  var once = 'avatarLabRepair';
+  if (sessionStorage.getItem(once)) return;              // nur ein Versuch pro Sitzung, keine Neuladeschleife
+  sessionStorage.setItem(once, '1');
+  repair().then(function () { location.reload(); });
+})();
+</script>
+<link rel="stylesheet" href="./style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons":"./vendor/three-addons.min.js"}}</script>
+</head>
+<body>
+<canvas id="c" aria-label="3D-Avatar, mit dem Finger drehen, mit zwei Fingern zoomen"></canvas>
+<header class="top">
+  <div>
+    <div class="eyebrow">Formkurve · Labor</div>
+    <h1>Avatar</h1>
+  </div>
+  <div class="stat"><b id="fps">–</b><span>fps</span></div>
+</header>
+<div id="tip" class="tip" hidden><div class="tip-name" id="tipName"></div><div class="tip-val"><b id="tipVal"></b><span>Muskelstand</span></div></div>
+<div id="load" class="load"><div class="ring-spin"></div><span id="loadTxt">Avatar wird geladen …</span></div>
+<section id="panel" class="panel">
+  <button id="grip" class="grip" aria-label="Regler ein- oder ausblenden" aria-expanded="true"><i></i></button>
+  <div class="panel-in">
+    <div class="row">
+      <div class="seg" role="group" aria-label="Ansicht">
+        <button data-view="front" class="on">Vorne</button><button data-view="side">Seite</button><button data-view="back">Hinten</button>
+      </div>
+      <div class="seg" role="group" aria-label="Pose">
+        <button data-pose="stand" class="on">Stehen</button><button data-pose="bench">Bankdrücken</button>
+      </div>
+    </div>
+    <div class="eyebrow sec">Übung leuchtet</div>
+    <div class="chips" role="group" aria-label="Übung">
+      <button data-ex="bench">Bankdrücken</button><button data-ex="squat">Kniebeugen</button><button data-ex="pullup">Klimmzüge</button><button data-ex="" class="on">Aus</button>
+    </div>
+    <div class="eyebrow sec">Körper</div>
+    <label class="sl"><span>Gesamtmuskulatur</span><input type="range" id="sMuscle" min="0" max="100" value="60"><b id="vMuscle">60</b></label>
+    <label class="sl"><span>Körperfett</span><input type="range" id="sFat" min="0" max="100" value="22"><b id="vFat">22</b></label>
+    <div class="eyebrow sec">Muskelstand je Gruppe</div>
+    <div id="groups"></div>
+    <button id="reset" class="btn">Zurücksetzen</button>
+    <p class="note">Testseite, nicht Teil der App. Antippen eines Muskels zeigt Gruppe und Muskelstand.</p>
+  </div>
+</section>
+<script>
+if (window.__labOk) import('./main.js').catch(function (e) {
+  var t = document.getElementById('loadTxt'); if (t) t.textContent = 'Fehler: ' + e.message;
+});
+</script>
+</body>
+</html>
