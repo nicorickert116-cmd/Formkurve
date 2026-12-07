@@ -1,10 +1,9 @@
 /* Formkurve · Avatar-Labor
-   Testseite für einen realistischen 3D-Avatar (nicht Teil der App).
-   three.js r187 liegt lokal in ./vendor, das Modell in ./assets (Quellen und Lizenzen: LIZENZEN.md). */
-import * as THREE from 'three';
-import { GLTFLoader, MeshoptDecoder, OrbitControls, EffectComposer, RenderPass, UnrealBloomPass, OutputPass } from 'three/addons';
+   Testseite, nicht Teil der App. Gezeigt werden Nicos mit Google Gemini erstellte Avatar-Bilder (./assets).
+   Die Muskelgruppen liegen als Masken daneben (werkzeug/masken.py). Ein WebGL2-Shader rechnet daraus
+   Leuchten je Übung, Auswahl beim Antippen, Muskel- und Fettregler (leichte Bildverformung und Definition). */
 
-/* ---------- Muskelgruppen wie in der App (GROUPS in src/app/02_library.js), Reihenfolge = Attribute im Modell ---------- */
+/* ---------- Muskelgruppen wie in der App (GROUPS in src/app/02_library.js), Reihenfolge = Maskenkanäle ---------- */
 const GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po & Beinbeuger', 'Waden', 'Rumpf'];
 const gLabel = g => (g === 'Rumpf' ? 'Bauch' : g);
 const EXERCISES = {
@@ -13,534 +12,339 @@ const EXERCISES = {
   pullup: { name: 'Klimmzüge', w: { 'Rücken': 1, Bizeps: 0.6, Schultern: 0.3, Rumpf: 0.2 } },
 };
 const DEF = { muscle: 60, fat: 22, group: 50 };
-const ASSET_V = '1';
+const ASSET_V = '2';
+const IW = 2000, IH = 1116;          // Bildgröße
+const DW = 250, DH = 140;            // Raster der Verformung
+const BG = [5 / 255, 7 / 255, 6 / 255];
 
-/* ---------- Renderer, Szene, Kamera ---------- */
-const canvas = document.getElementById('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-let pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-renderer.setPixelRatio(pixelRatio);
-renderer.setSize(innerWidth, innerHeight, false);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
-
-const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 60);
-const controls = new OrbitControls(camera, canvas);
-controls.enableDamping = true;
-controls.dampingFactor = 0.08;
-controls.enablePan = false;
-controls.rotateSpeed = 0.9;
-controls.minDistance = 1.1;
-controls.maxDistance = 7;
-controls.minPolarAngle = 0.25;
-controls.maxPolarAngle = Math.PI * 0.56;
-
-/* Hintergrund: fast schwarz, leichter Lichtschein hinter der Figur */
-function makeBackground() {
-  const c = document.createElement('canvas'); c.width = 64; c.height = 256;
-  const x = c.getContext('2d');
-  const g = x.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0, '#030506'); g.addColorStop(0.55, '#081011'); g.addColorStop(0.8, '#0a1514'); g.addColorStop(1, '#050808');
-  x.fillStyle = g; x.fillRect(0, 0, 64, 256);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-scene.background = makeBackground();
-
-/* Umgebung für Reflexionen: dunkles Studio mit Softboxen (warm vorne, türkis hinten) */
-function makeEnvironment() {
-  const env = new THREE.Scene();
-  env.add(new THREE.Mesh(new THREE.BoxGeometry(20, 20, 20), new THREE.MeshBasicMaterial({ color: 0x050707, side: THREE.BackSide })));
-  const panel = (w, h, color, k, pos, look) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), side: THREE.DoubleSide }));
-    m.position.set(...pos); m.lookAt(...look); env.add(m);
-  };
-  panel(4, 5, 0xfff0e2, 3.2, [-4.5, 4, 6], [0, 1, 0]);     // Key-Softbox
-  panel(3, 3, 0xdde8ff, 0.8, [5, 2, 5], [0, 1, 0]);        // Fill
-  panel(6, 3, 0xffffff, 0.9, [0, 9, 0], [0, 0, 0]);        // oben
-  panel(1.2, 7, 0x2fe3d3, 4.0, [-6, 3, -5], [0, 1, 0]);    // Randlicht links
-  panel(1.2, 7, 0x2fe3d3, 3.2, [6, 3, -5], [0, 1, 0]);     // Randlicht rechts
-  const pm = new THREE.PMREMGenerator(renderer);
-  const rt = pm.fromScene(env, 0.035);
-  pm.dispose();
-  return rt.texture;
-}
-scene.environment = makeEnvironment();
-scene.environmentIntensity = 0.38;
-
-/* ---------- Licht-Rig: dreht mit der Kamera, damit Key- und Randlicht von jeder Seite passen ---------- */
-const rig = new THREE.Group(); scene.add(rig);
-const key = new THREE.DirectionalLight(0xfff0e4, 3.1);
-key.position.set(-1.6, 3.2, 2.6);
-key.castShadow = true;
-key.shadow.mapSize.set(1024, 1024);
-key.shadow.camera.left = -1.6; key.shadow.camera.right = 1.6; key.shadow.camera.top = 2.2; key.shadow.camera.bottom = -1.2;
-key.shadow.camera.near = 0.5; key.shadow.camera.far = 9;
-key.shadow.bias = -0.0004; key.shadow.normalBias = 0.025; key.shadow.radius = 5;
-const keyTarget = new THREE.Object3D(); keyTarget.position.set(0, 0.9, 0); scene.add(keyTarget); key.target = keyTarget;
-const fill = new THREE.DirectionalLight(0xd8e4ff, 0.22); fill.position.set(2.4, 1.4, 2.2);
-const rimL = new THREE.DirectionalLight(0x35e6d6, 5.2); rimL.position.set(-2.6, 1.9, -2.4);
-const rimR = new THREE.DirectionalLight(0x35e6d6, 4.2); rimR.position.set(2.7, 1.5, -2.2);
-const top = new THREE.DirectionalLight(0xffffff, 0.4); top.position.set(0.2, 4, 0.4);
-[key, fill, rimL, rimR, top].forEach(l => rig.add(l));
-[fill, rimL, rimR, top].forEach(l => { l.target = keyTarget; });
-scene.add(new THREE.HemisphereLight(0x1c3a38, 0x020303, 0.25));
-
-/* ---------- Boden: dunkel, leicht glänzend, leuchtender türkiser Ring ---------- */
-function makeFloorTexture() {
-  const S = 512, c = document.createElement('canvas'); c.width = c.height = S;
-  const x = c.getContext('2d'), m = S / 2;
-  x.fillStyle = '#000'; x.fillRect(0, 0, S, S);
-  const g = x.createRadialGradient(m, m, 0, m, m, m * 0.3);
-  g.addColorStop(0, 'rgba(30,130,120,0.5)'); g.addColorStop(0.6, 'rgba(22,100,92,0.22)'); g.addColorStop(1, 'rgba(0,0,0,0)');
-  x.fillStyle = g; x.fillRect(0, 0, S, S);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-const floor = new THREE.Mesh(new THREE.CircleGeometry(9, 96), new THREE.MeshStandardMaterial({
-  color: 0x0b0e0f, roughness: 0.4, metalness: 0.0, emissive: 0xffffff, emissiveMap: makeFloorTexture(), emissiveIntensity: 1.0, envMapIntensity: 0.3,
-}));
-floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
-// Ring als eigenes Netz: scharf in jeder Entfernung, hell genug für den Bloom
-const RING_R = 0.5;
-const ring = new THREE.Mesh(new THREE.RingGeometry(RING_R - 0.12, RING_R + 0.12, 160, 1), new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
-  uniforms: { r0: { value: RING_R } },
-  vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-  fragmentShader: `uniform float r0; varying vec2 vP;
-void main(){
-  float d = length(vP) - r0;
-  float core = exp(-pow(d / 0.0045, 2.0)), halo = exp(-pow(d / 0.03, 2.0)), wide = exp(-pow(d / 0.09, 2.0));
-  vec3 c = vec3(0.22, 1.0, 0.92);
-  gl_FragColor = vec4(c * (core * 2.2 + halo * 0.4 + wide * 0.08), 1.0);
-}`,
-}));
-ring.rotation.x = -Math.PI / 2; ring.position.y = 0.003; ring.renderOrder = 2; scene.add(ring);
-// Abdunkeln zum Rand, damit der Boden im Schwarz verschwindet
-const fade = new THREE.Mesh(new THREE.RingGeometry(0.9, 9.1, 96), new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false,
-  uniforms: { c: { value: new THREE.Color(0x070d0d) } },
-  vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-  fragmentShader: 'uniform vec3 c; varying vec2 vP; void main(){ float r = length(vP); gl_FragColor = vec4(c, smoothstep(1.0, 3.0, r)); }',
-}));
-fade.rotation.x = -Math.PI / 2; fade.position.y = 0.002; scene.add(fade);
-
-/* ---------- Bloom (Ring + Muskelleuchten) ---------- */
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
-composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.55, 0.92);
-composer.addPass(bloom);
-composer.addPass(new OutputPass());
-function resize() {
-  const w = innerWidth, h = innerHeight;
-  camera.aspect = w / h;
-  if (camera.view) camera.setViewOffset(w, h, camera.view.offsetX, camera.view.offsetY, w, h); else camera.updateProjectionMatrix();
-  renderer.setPixelRatio(pixelRatio); renderer.setSize(w, h, false);
-  composer.setPixelRatio(pixelRatio); composer.setSize(w, h);
-  bloom.setSize(Math.round(w * pixelRatio / 2), Math.round(h * pixelRatio / 2));
-}
-addEventListener('resize', resize);
-
-/* ---------- Haut-Material: PBR + weiches Streulicht (Wrap) + Leuchten von innen ---------- */
-const U = {
-  uGlowA: { value: new THREE.Vector4() }, uGlowB: { value: new THREE.Vector4() }, uGlowC: { value: new THREE.Vector4() },
-  uSelA: { value: new THREE.Vector4() }, uSelB: { value: new THREE.Vector4() }, uSelC: { value: new THREE.Vector4() },
-  uGlowColor: { value: new THREE.Color(1.0, 0.045, 0.022) }, uSelColor: { value: new THREE.Color(0.2, 0.95, 0.85) },
-  uTime: { value: 0 }, uGlowK: { value: 0 }, uSelK: { value: 0 },
-};
-function patchSkin(mat) {
-  mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, U);
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>
-attribute vec4 groupsA; attribute vec4 groupsB; attribute vec4 groupsC;
-uniform vec4 uGlowA, uGlowB, uGlowC, uSelA, uSelB, uSelC;
-varying float vGlow; varying float vSel; varying float vShorts;`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-vGlow = dot(groupsA, uGlowA) + dot(groupsB, uGlowB) + dot(groupsC, uGlowC);
-vSel = dot(groupsA, uSelA) + dot(groupsB, uSelB) + dot(groupsC, uSelC);
-vShorts = groupsC.y;`);
-    const phys = THREE.ShaderChunk.lights_physical_pars_fragment
-      .replace('void RE_Direct_Physical(', 'float gSkin = 1.0;\nvoid RE_Direct_Physical(')
-      .replace('reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );', `{
-		// Hautstreuung: rot gewichtetes Wrap-Lighting nur für den diffusen Anteil
-		vec3 wrapW = vec3( 0.36, 0.15, 0.1 ) * gSkin;
-		float ndl = dot( geometryNormal, directLight.direction );
-		vec3 irrW = clamp( ( vec3( ndl ) + wrapW ) / ( 1.0 + wrapW ), 0.0, 1.0 ) * directLight.color;
-		reflectedLight.directDiffuse += irrW * diffuseBRDF * ( 1.0 - F );
-	}`);
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>
-uniform vec4 uGlowA, uGlowB, uGlowC, uSelA, uSelB, uSelC;
-uniform vec3 uGlowColor, uSelColor; uniform float uTime, uGlowK, uSelK;
-varying float vGlow; varying float vSel; varying float vShorts;`)
-      .replace('#include <lights_physical_pars_fragment>', phys)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-gSkin = 1.0 - vShorts;
-{
-  vec3 nTex = vec3(0.0, 0.0, 1.0);
-  #ifdef USE_NORMALMAP
-    nTex = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
-  #endif
-  float groove = clamp( 1.0 - ( 1.0 - nTex.z ) * 7.0, 0.0, 1.0 );   // Muskeltrennungen dunkler
-  float facing = clamp( dot( normal, normalize( vViewPosition ) ), 0.0, 1.0 );
-  float g = pow( clamp( vGlow, 0.0, 1.4 ), 1.35 ) * uGlowK * ( 1.0 - 0.7 * vShorts );
-  float pulse = 0.85 + 0.15 * sin( uTime * 2.4 );
-  // Leuchten „von innen“: in der Muskelmitte und frontal am stärksten, in Furchen schwächer
-  float inner = pow( facing, 1.5 ) * mix( 0.3, 1.0, groove );
-  diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 1.0, 0.3, 0.24 ), clamp( g, 0.0, 1.0 ) * 0.55 );
-  totalEmissiveRadiance += uGlowColor * g * pulse * ( 0.12 + 0.75 * inner );
-  float s = clamp( vSel, 0.0, 1.0 ) * uSelK;
-  totalEmissiveRadiance += uSelColor * s * ( 0.2 + 0.08 * sin( uTime * 4.0 ) ) * mix( 0.5, 1.0, groove );
-}`);
-  };
-  mat.customProgramCacheKey = () => 'fk-skin-1';
-}
-
-/* ---------- Laden ---------- */
-const loadTxt = document.getElementById('loadTxt');
-const texLoader = new THREE.TextureLoader();
-const loadTex = (url, srgb) => new Promise(res => texLoader.load(url, t => {
-  t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy()); res(t);
-}, undefined, () => res(null)));
-const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-
-let avatar = null, body = null, bones = {}, restQ = {}, restP = {};
-const state = { muscle: DEF.muscle, fat: DEF.fat, groups: Object.fromEntries(GROUPS.map(g => [g, DEF.group])), ex: '', sel: null, pose: 'stand' };
-
-async function load() {
-  const [gltf, albedo, normal, orm] = await Promise.all([
-    gltfLoader.loadAsync(`assets/avatar.glb?v=${ASSET_V}`, e => { if (e.total) loadTxt.textContent = `Avatar wird geladen … ${Math.round(e.loaded / e.total * 100)} %`; }),
-    loadTex(`assets/skin_albedo.jpg?v=${ASSET_V}`, true), loadTex(`assets/skin_normal.png?v=${ASSET_V}`, false), loadTex(`assets/skin_orm.jpg?v=${ASSET_V}`, false),
-  ]);
-  avatar = gltf.scene;
-  avatar.traverse(o => { if (o.isSkinnedMesh) body = o; if (o.isBone) bones[o.name] = o; });
-  const geo = body.geometry;
-  geo.setAttribute('groupsA', geo.getAttribute('_groups_a'));
-  geo.setAttribute('groupsB', geo.getAttribute('_groups_b'));
-  geo.setAttribute('groupsC', geo.getAttribute('_groups_c'));
-  const mat = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff, map: albedo, normalMap: normal, roughnessMap: orm, aoMap: orm, aoMapIntensity: 1.0,
-    roughness: 1.0, metalness: 0.0, specularIntensity: 0.55, specularColor: new THREE.Color(1, 0.97, 0.95),
-    sheen: 0.25, sheenRoughness: 0.55, sheenColor: new THREE.Color(0.85, 0.48, 0.38), envMapIntensity: 0.9,
-  });
-  if (!albedo) mat.color.set(0xc99a7e);
-  if (!orm) mat.roughness = 0.5;
-  mat.normalScale.set(1, 1);
-  patchSkin(mat);
-  body.material = mat;
-  body.castShadow = true; body.receiveShadow = true;
-  body.frustumCulled = false;
-  for (const b of Object.values(bones)) { restQ[b.name] = b.quaternion.clone(); restP[b.name] = b.position.clone(); }
-  scene.add(avatar);
-  buildBench();
-  applyPose('stand', true);
-  applyBody();
-  setView('front', true);
-  document.getElementById('load').classList.add('done');
-  window.__lab = { THREE, camera, controls, scene, state, body, bones, setView, applyBody, applyGlow, applyPose, select, setEx, U };
-  window.__avatarReady = true;
-}
-
-/* ---------- Körperregler → Morph-Targets ---------- */
-function morph(name, v) { const i = body.morphTargetDictionary[name]; if (i !== undefined) body.morphTargetInfluences[i] = v; }
-function applyBody() {
-  if (!body) return;
-  const m = state.muscle / 100, f = state.fat / 100;
-  const m0 = DEF.muscle / 100, f0 = DEF.fat / 100;
-  morph('muscle', m > m0 ? (m - m0) / (1 - m0) : 0);
-  morph('untrained', m < m0 ? (m0 - m) / m0 : 0);
-  morph('fat', f > f0 ? (f - f0) / (1 - f0) : 0);
-  morph('lean', f < f0 ? (f0 - f) / f0 * 0.8 : 0);
-  // Definition: bei wenig Fett klar sichtbar, bei viel Fett weich
-  const dk = (mm, ff) => THREE.MathUtils.clamp(1.25 - ff * 1.6, 0.03, 1.15) * (0.45 + 0.65 * mm);
-  const def = Math.min(1.4, dk(m, f) / dk(m0, f0));   // 1 = Standard (Texturen sind darauf abgestimmt)
-  morph('definition', def);
-  body.material.normalScale.setScalar(0.1 + 0.9 * def);
-  for (const g of GROUPS) morph(g, (state.groups[g] - 50) / 50 * (g === 'Rumpf' ? 1.0 : 1.0));
-}
-function applyGlow() {
-  const v = new Array(12).fill(0);
-  const ex = EXERCISES[state.ex];
-  if (ex) for (const [g, w] of Object.entries(ex.w)) v[GROUPS.indexOf(g)] = w;
-  U.uGlowA.value.set(v[0], v[1], v[2], v[3]); U.uGlowB.value.set(v[4], v[5], v[6], v[7]); U.uGlowC.value.set(v[8], 0, 0, 0);
-  const s = new Array(12).fill(0);
-  if (state.sel) s[GROUPS.indexOf(state.sel)] = 1;
-  U.uSelA.value.set(s[0], s[1], s[2], s[3]); U.uSelB.value.set(s[4], s[5], s[6], s[7]); U.uSelC.value.set(s[8], 0, 0, 0);
-}
-
-/* ---------- Posen über das Skelett ---------- */
-const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
-function wpos(name, out = new THREE.Vector3()) { return bones[name].getWorldPosition(out); }
-function aim(name, childName, dir) {
-  const b = bones[name];
-  b.updateWorldMatrix(true, true);
-  const cur = wpos(childName, _v2).sub(wpos(name, _v1)).normalize();
-  const q = _q1.setFromUnitVectors(cur, _v1.copy(dir).normalize());
-  const wq = b.getWorldQuaternion(_q2);
-  const pq = b.parent.getWorldQuaternion(_q3).invert();
-  b.quaternion.copy(pq.multiply(q.multiply(wq)));
-  b.updateWorldMatrix(false, true);
-}
-function twist(name, angle) {
-  const b = bones[name];
-  const child = b.children.find(c => c.isBone);
-  if (!child) return;
-  b.quaternion.multiply(_q1.setFromAxisAngle(_v1.copy(child.position).normalize(), angle));
-  b.updateWorldMatrix(false, true);
-}
-function rotW(name, axis, angle) {
-  const b = bones[name];
-  const q = _q1.setFromAxisAngle(axis, angle);
-  const wq = b.getWorldQuaternion(_q2);
-  const pq = b.parent.getWorldQuaternion(_q3).invert();
-  b.quaternion.copy(pq.multiply(q.multiply(wq)));
-  b.updateWorldMatrix(false, true);
-}
-/* Finger beugen: k = 0 locker, 1 Faust (Griff um die Hantelstange) */
-const FINGERS = [['index', 0.85], ['middle', 1], ['ring', 1.1], ['pinky', 1.25]];
-function curl(L, s, k) {
-  const fd = wpos('middle_02' + L, new THREE.Vector3()).sub(wpos('middle_01' + L, new THREE.Vector3())).normalize();
-  const ax = wpos('index_01' + L, new THREE.Vector3()).sub(wpos('pinky_01' + L, new THREE.Vector3()));
-  ax.sub(fd.clone().multiplyScalar(ax.dot(fd))).normalize();
-  const A = [0.26 + 1.3 * k, 0.4 + 1.25 * k, 0.28 + 0.8 * k];
-  for (const [f, m] of FINGERS) for (let i = 0; i < 3; i++) rotW(`${f}_0${i + 1}${L}`, ax, CURL_SIGN * s * A[i] * Math.min(m, 1 + 0.25 * (1 - k)));
-  for (let i = 0; i < 3; i++) rotW(`thumb_0${i + 1}${L}`, ax, CURL_SIGN * s * (0.1 + 0.35 * k));
-}
-const CURL_SIGN = 1;
-function palmNormal(L, s) {
-  const fd = wpos('middle_02' + L, new THREE.Vector3()).sub(wpos('middle_01' + L, new THREE.Vector3())).normalize();
-  const ax = wpos('index_01' + L, new THREE.Vector3()).sub(wpos('pinky_01' + L, new THREE.Vector3()));
-  ax.sub(fd.clone().multiplyScalar(ax.dot(fd))).normalize();
-  return ax.cross(fd).multiplyScalar(s * CURL_SIGN);
-}
-function resetBones() {
-  for (const n in bones) { bones[n].quaternion.copy(restQ[n]); bones[n].position.copy(restP[n]); }
-  avatar.updateMatrixWorld(true);
-}
-const D = (x, y, z) => new THREE.Vector3(x, y, z);
-function standPose() {
-  resetBones();
-  for (const s of [1, -1]) {
-    const L = s > 0 ? '_l' : '_r';
-    aim('upperarm' + L, 'lowerarm' + L, D(0.4 * s, -1, 0.02));
-    aim('lowerarm' + L, 'hand' + L, D(0.2 * s, -1, 0.17));
-    twist('lowerarm' + L, -0.55 * s);
-    aim('hand' + L, 'middle_01' + L, D(0.12 * s, -1, 0.1));
-    curl(L, s, 0);
-  }
-}
-/* Bankdrücken: liegend auf der Bank, Langhantel per 2-Gelenk-IK in den Händen */
-const BENCH = { padTop: 0.47, barTopY: 0, barBottomY: 0, barZ: 0, grip: 0.43 };
-function benchPose(t) {
-  resetBones();
-  const root = bones.Root;
-  root.quaternion.setFromAxisAngle(D(1, 0, 0), -Math.PI / 2);
-  root.updateWorldMatrix(true, true);
-  // Rumpf liegt auf dem Polster
-  const sp = wpos('spine_03', new THREE.Vector3());
-  root.position.y += BENCH.padTop + 0.135 - sp.y;
-  root.position.z += -0.05 - sp.z;
-  root.updateWorldMatrix(true, true);
-  aim('neck_01', 'head', D(0, 0.1, -1)); // Kopf liegt auf der Bank
-  for (const s of [1, -1]) {
-    const L = s > 0 ? '_l' : '_r';
-    aim('thigh' + L, 'calf' + L, D(0.2 * s, -0.42, 1));
-    aim('calf' + L, 'foot' + L, D(0.06 * s, -1, -0.12));
-    aim('foot' + L, 'ball' + L, D(0.12 * s, -0.25, 1));
-  }
-  // Hantel: unten auf der Brust, oben gestreckte Arme
-  const nip = wpos('spine_03', new THREE.Vector3());
-  BENCH.barZ = nip.z - 0.02;
-  const ease = 0.5 - 0.5 * Math.cos(t * Math.PI * 2);
-  const barY = BENCH.padTop + 0.36 + ease * 0.33;
-  for (const s of [1, -1]) {
-    const L = s > 0 ? '_l' : '_r';
-    const S = wpos('upperarm' + L, new THREE.Vector3());
-    const L1 = bones['lowerarm' + L].position.length(), L2 = bones['hand' + L].position.length();
-    const T = D(BENCH.grip * s, barY - 0.088, BENCH.barZ - 0.026);   // Handgelenk: Stange liegt im Handballen
-    const d = Math.min(T.distanceTo(S), (L1 + L2) * 0.999);
-    const dir = T.clone().sub(S).normalize();
-    const a = (L1 * L1 - L2 * L2 + d * d) / (2 * d), h = Math.sqrt(Math.max(L1 * L1 - a * a, 0));
-    const pole = D(0.55 * s, -1, 0.25); pole.sub(dir.clone().multiplyScalar(pole.dot(dir))).normalize();
-    const E = S.clone().add(dir.clone().multiplyScalar(a)).add(pole.multiplyScalar(h));
-    aim('upperarm' + L, 'lowerarm' + L, E.clone().sub(S));
-    aim('lowerarm' + L, 'hand' + L, T.clone().sub(E));
-    const hd = D(0.04 * s, 1, -0.12);
-    aim('hand' + L, 'middle_01' + L, hd);
-    // Unterarm so drehen, dass die Handfläche zu den Füßen zeigt (Obergriff)
-    for (let it = 0; it < 3; it++) {
-      const fa = wpos('hand' + L, new THREE.Vector3()).sub(wpos('lowerarm' + L, new THREE.Vector3())).normalize();
-      const n = palmNormal(L, s).projectOnPlane(fa).normalize(), want = D(0, 0, 1).projectOnPlane(fa).normalize();
-      const ang = Math.atan2(n.clone().cross(want).dot(fa), n.dot(want));
-      twist('lowerarm' + L, ang);
-      aim('hand' + L, 'middle_01' + L, hd);
-    }
-    curl(L, s, 1);
-  }
-  bench.bar.position.set(0, barY, BENCH.barZ);
-}
-let poseT = 0, poseBlend = 1, poseFrom = null;
-function snapshot() { const o = {}; for (const n in bones) o[n] = [bones[n].quaternion.clone(), bones[n].position.clone()]; return o; }
-function applyPose(p, instant) {
-  poseFrom = instant ? null : snapshot();
-  poseBlend = instant ? 1 : 0;
-  state.pose = p;
-  bench.group.visible = p === 'bench';
-  ringTarget = p === 'bench' ? 2.0 : 1;
-  if (p === 'bench' && !state.ex) setEx('bench');
-  setView(p === 'bench' ? 'bench' : 'front');
-}
-function updatePose(dt) {
-  if (!avatar) return;
-  poseT += dt;
-  if (state.pose === 'bench') benchPose((poseT / 3.2) % 1); else standPose();
-  if (poseBlend < 1 && poseFrom) {
-    poseBlend = Math.min(1, poseBlend + dt / 0.7);
-    const k = poseBlend * poseBlend * (3 - 2 * poseBlend);
-    for (const n in bones) { bones[n].quaternion.slerpQuaternions(poseFrom[n][0], bones[n].quaternion.clone(), k); bones[n].position.lerpVectors(poseFrom[n][1], bones[n].position.clone(), k); }
-  }
-  avatar.updateMatrixWorld(true);
-}
-
-/* ---------- Bank und Langhantel (prozedural) ---------- */
-const bench = { group: new THREE.Group(), bar: new THREE.Group() };
-function buildBench() {
-  const G = bench.group; scene.add(G); G.visible = false;
-  const steel = new THREE.MeshStandardMaterial({ color: 0x2b3135, metalness: 0.7, roughness: 0.42, envMapIntensity: 0.7 });
-  const pad = new THREE.MeshStandardMaterial({ color: 0x15181b, metalness: 0, roughness: 0.55, envMapIntensity: 0.8 });
-  const iron = new THREE.MeshStandardMaterial({ color: 0x121516, metalness: 0.3, roughness: 0.62, envMapIntensity: 0.45 });
-  const chrome = new THREE.MeshStandardMaterial({ color: 0x8a9398, metalness: 1, roughness: 0.3, envMapIntensity: 0.55 });
-  const box = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; G.add(o); return o; };
-  // Polster (abgerundet)
-  const sh = new THREE.Shape(); const W = 0.29, Lp = 1.22, r = 0.05;
-  sh.moveTo(-W / 2 + r, -Lp / 2); sh.lineTo(W / 2 - r, -Lp / 2); sh.quadraticCurveTo(W / 2, -Lp / 2, W / 2, -Lp / 2 + r); sh.lineTo(W / 2, Lp / 2 - r);
-  sh.quadraticCurveTo(W / 2, Lp / 2, W / 2 - r, Lp / 2); sh.lineTo(-W / 2 + r, Lp / 2); sh.quadraticCurveTo(-W / 2, Lp / 2, -W / 2, Lp / 2 - r); sh.lineTo(-W / 2, -Lp / 2 + r);
-  sh.quadraticCurveTo(-W / 2, -Lp / 2, -W / 2 + r, -Lp / 2);
-  const pg = new THREE.ExtrudeGeometry(sh, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 4, curveSegments: 8 });
-  pg.rotateX(Math.PI / 2);
-  const padM = new THREE.Mesh(pg, pad); padM.position.set(0, BENCH.padTop - 0.0, 0.12); padM.castShadow = padM.receiveShadow = true; G.add(padM);
-  box(0.12, 0.05, 1.1, steel, 0, BENCH.padTop - 0.095, 0.12);
-  // Beine
-  for (const z of [-0.36, 0.62]) {
-    box(0.06, BENCH.padTop - 0.12, 0.06, steel, 0, (BENCH.padTop - 0.12) / 2, z);
-    box(0.46, 0.05, 0.07, steel, 0, 0.025, z);
-    for (const x of [-0.21, 0.21]) box(0.07, 0.02, 0.09, pad, x, 0.01, z);
-  }
-  // Ständer mit Ablagen
-  for (const s of [1, -1]) {
-    const x = 0.52 * s, z = -0.62;
-    box(0.06, 1.12, 0.06, steel, x, 0.56, z);
-    box(0.06, 0.05, 0.5, steel, x, 0.025, z);
-    box(0.07, 0.06, 0.1, steel, x, 0.98, z + 0.06);
-    box(0.07, 0.1, 0.03, steel, x, 1.02, z + 0.115);
-    box(0.06, 0.06, 0.06, steel, x, 1.15, z);
-  }
-  box(1.1, 0.05, 0.05, steel, 0, 0.12, -0.62);
-  // Langhantel
-  const B = bench.bar; G.add(B);
-  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.0145, 0.0145, 1.32, 20), chrome); rod.rotation.z = Math.PI / 2; B.add(rod);
-  for (const s of [1, -1]) {
-    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.44, 24), chrome); sleeve.rotation.z = Math.PI / 2; sleeve.position.x = s * 0.88; B.add(sleeve);
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.03, 24), chrome); collar.rotation.z = Math.PI / 2; collar.position.x = s * 0.675; B.add(collar);
-    const plate = (R, w, x) => {
-      const pts = [[0.026, -w / 2], [R * 0.32, -w / 2], [R * 0.36, -w * 0.32], [R * 0.86, -w * 0.32], [R * 0.9, -w / 2], [R, -w / 2], [R, w / 2], [R * 0.9, w / 2], [R * 0.86, w * 0.32], [R * 0.36, w * 0.32], [R * 0.32, w / 2], [0.026, w / 2]]
-        .map(([a, b]) => new THREE.Vector2(a, b));
-      const pl = new THREE.Mesh(new THREE.LatheGeometry(pts, 48), iron); pl.rotation.z = Math.PI / 2; pl.position.x = x; pl.castShadow = true; B.add(pl);
-    };
-    plate(0.225, 0.052, s * 0.72); plate(0.225, 0.052, s * 0.776); plate(0.16, 0.035, s * 0.82);
-  }
-  B.traverse(o => { if (o.isMesh) o.castShadow = true; });
-}
-
-/* ---------- Kamera-Ansichten ---------- */
-let camAnim = null, ringTarget = 1, ringScale = 1;
+/* Ansichten. warp: [Gruppe (-1 = Körperfett), x, y, Radius x, Radius y, Drehung in Grad, Stärke] in Bildpixeln */
 const VIEWS = {
-  front: { az: -0.2, el: 0.13, dist: 4.9, target: [0, 0.9, 0] },
-  side: { az: -Math.PI / 2, el: 0.13, dist: 4.9, target: [0, 0.9, 0] },
-  back: { az: Math.PI - 0.15, el: 0.14, dist: 4.9, target: [0, 0.9, 0] },
-  bench: { az: -0.45, el: 0.55, dist: 4.1, target: [0, 0.6, -0.25], wide: true },
+  stand: {
+    base: 'front.jpg', blur: 'front_blur.jpg', masks: 'front',
+    focus: [715, 35, 1295, 1105],
+    warp: [
+      [0, 952, 292, 58, 46, 0, 1], [0, 1048, 288, 58, 46, 0, 1],
+      [1, 908, 365, 26, 60, 0, 1], [1, 1088, 360, 26, 60, 0, 1], [1, 932, 226, 34, 16, 20, 0.8], [1, 1072, 220, 34, 16, -15, 0.8],
+      [2, 884, 292, 36, 48, 0, 1], [2, 1128, 282, 42, 48, 0, 1],
+      [3, 889, 360, 22, 36, 25, 1], [3, 1136, 362, 24, 38, -31, 1],
+      [4, 865, 366, 20, 36, 25, 1], [4, 1160, 356, 20, 38, -31, 1],
+      [5, 950, 690, 58, 92, 0, 1], [5, 1056, 690, 56, 92, -4, 1],
+      [7, 958, 865, 40, 64, 0, 1], [7, 1080, 870, 38, 64, -5, 1],
+      [8, 995, 415, 75, 62, 0, 0.35],
+      [-1, 988, 440, 100, 64, 0, 1], [-1, 912, 440, 30, 56, 0, 0.8], [-1, 1080, 438, 30, 56, 0, 0.8], [-1, 1000, 332, 95, 40, 0, 0.35],
+      [-1, 950, 690, 55, 80, 0, 0.45], [-1, 1056, 690, 55, 80, 0, 0.45], [-1, 880, 360, 30, 45, 25, 0.35], [-1, 1145, 355, 30, 45, -31, 0.35],
+    ],
+  },
+  bench: {
+    base: 'bench_off.jpg', orig: 'bench.jpg', blur: 'bench_blur.jpg', masks: 'bench',
+    focus: [350, 300, 1365, 1065],
+    warp: [
+      [0, 1095, 515, 85, 58, 25, 1],
+      [1, 1090, 615, 70, 22, 0, 1],
+      [2, 1195, 555, 36, 34, 0, 1],
+      [3, 1265, 568, 50, 18, 12, 1],
+      [4, 1255, 605, 60, 24, 12, 1],
+      [5, 545, 585, 95, 42, -12, 1], [5, 790, 595, 80, 52, -15, 1],
+      [6, 540, 635, 80, 22, -12, 1],
+      [7, 492, 755, 42, 72, -9, 1], [7, 738, 790, 46, 80, -5, 1],
+      [8, 950, 525, 60, 70, 0, 0.35],
+      [-1, 935, 520, 80, 75, 0, 1], [-1, 1080, 560, 80, 45, 0, 0.4], [-1, 545, 585, 90, 40, -12, 0.45], [-1, 790, 595, 80, 50, -15, 0.45],
+    ],
+  },
 };
-function setView(name, instant) {
-  const v = VIEWS[name];
-  const t = new THREE.Vector3(...v.target);
-  const dist = v.dist * (v.wide && camera.aspect < 0.8 ? 1.3 : 1);   // Bank im Hochformat: etwas weiter weg
-  const p = new THREE.Vector3(Math.sin(v.az) * Math.cos(v.el), Math.sin(v.el), Math.cos(v.az) * Math.cos(v.el)).multiplyScalar(dist).add(t);
-  if (instant) { camera.position.copy(p); controls.target.copy(t); controls.update(); camAnim = null; return; }
-  camAnim = { p0: camera.position.clone(), t0: controls.target.clone(), p1: p, t1: t, k: 0 };
-  document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === name));
+
+const state = { muscle: DEF.muscle, fat: DEF.fat, groups: Object.fromEntries(GROUPS.map(g => [g, DEF.group])), ex: '', sel: null, view: 'stand' };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let dirty = true, glowK = 0, selK = 0, last = performance.now(), dpr = 1;
+
+/* ---------- WebGL2 ---------- */
+const canvas = document.getElementById('c');
+const loadTxt = document.getElementById('loadTxt');
+const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: false, powerPreference: 'high-performance' });
+if (!gl) throw new Error('Dieser Browser kann WebGL2 nicht anzeigen.');
+
+const VS = `#version 300 es
+void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
+const FS = `#version 300 es
+precision highp float;
+uniform sampler2D uBase, uBlur, uOrig, uM0, uM1, uM2, uM3, uDisp;
+uniform vec2 uRes, uOff, uImg;
+uniform float uScale, uGain, uOrigK, uSelK, uHalo;
+uniform vec3 uGlowA, uGlowB, uGlowC, uSelA, uSelB, uSelC, uGainA, uGainB, uGainC, uBg;
+out vec4 o;
+// Leuchtfarbe nach dem Vorbild des Gemini-Bankdrückbilds: Rot hochziehen (weich begrenzt), Grün/Blau leicht senken
+vec3 glowCol(vec3 c) {
+  float r = 1.0 - pow(1.0 - clamp(c.r * 1.12 + 0.03, 0.0, 1.0), 1.5);
+  return vec3(r, c.g * 0.74, c.b * 0.72);
+}
+vec3 soft(sampler2D t, vec2 q) { return 0.5 * (textureLod(t, q, 3.5).rgb + textureLod(t, q, 5.0).rgb); }
+void main() {
+  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  vec2 ip = (px - uOff) / uScale;
+  vec2 uv = ip / uImg;
+  vec2 q = uv - texture(uDisp, uv).xy;
+  vec3 base = texture(uBase, q).rgb, bl = texture(uBlur, q).rgb;
+  vec3 a = texture(uM0, q).rgb, b = texture(uM1, q).rgb, c = texture(uM2, q).rgb;
+  vec2 sk = texture(uM3, q).rg;
+  float skin = sk.r;
+  // Muskeldefinition: Feinzeichnung gegenüber der unscharfen Fassung verstärken oder glätten
+  float gain = uGain + dot(a, uGainA) + dot(b, uGainB) + dot(c, uGainC);
+  vec3 col = bl + (base - bl) * mix(1.0, gain, skin);
+  col += (texture(uOrig, q).rgb - base) * uOrigK;           // Original-Leuchten aus dem Gemini-Bild
+  float gw = clamp(dot(a, uGlowA) + dot(b, uGlowB) + dot(c, uGlowC), 0.0, 1.0) * skin;
+  col = mix(col, glowCol(col), gw);
+  vec3 ha = soft(uM0, q), hb = soft(uM1, q), hc = soft(uM2, q);
+  float halo = clamp(dot(ha, uGlowA) + dot(hb, uGlowB) + dot(hc, uGlowC), 0.0, 1.0);
+  col += vec3(0.62, 0.07, 0.04) * halo * uHalo * (1.0 - 0.85 * skin) * (1.0 - 0.75 * sk.g * (1.0 - skin));   // Schein vor allem neben dem Körper, auf den Shorts nur ein Hauch
+  // Auswahl: Muskel hervorheben, Rest abdunkeln, türkise Kante
+  float s = dot(a, uSelA) + dot(b, uSelB) + dot(c, uSelC);
+  col *= 1.0 - 0.4 * uSelK * (1.0 - smoothstep(0.15, 0.6, s));
+  col = mix(col, col * 1.1 + vec3(0.0, 0.025, 0.025), smoothstep(0.3, 0.8, s) * uSelK);
+  float so = dot(textureLod(uM0, q, 1.0).rgb, uSelA) + dot(textureLod(uM1, q, 1.0).rgb, uSelB) + dot(textureLod(uM2, q, 1.0).rgb, uSelC);
+  float edge = 1.0 - smoothstep(0.0, 1.6 * max(fwidth(so), 1e-4), abs(so - 0.5));   // feine Linie, unabhängig vom Zoom
+  col += vec3(0.22, 0.88, 0.82) * edge * uSelK * 0.75;
+  vec2 e = min(ip, uImg - ip);
+  o = vec4(mix(uBg, col, smoothstep(0.0, 70.0, min(e.x, e.y))), 1.0);
+}`;
+function compile(type, src) {
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+const U = {};
+for (let i = 0, n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS); i < n; i++) {
+  const name = gl.getActiveUniform(prog, i).name; U[name] = gl.getUniformLocation(prog, name);
+}
+['uBase', 'uBlur', 'uOrig', 'uM0', 'uM1', 'uM2', 'uM3', 'uDisp'].forEach((n, i) => gl.uniform1i(U[n], i));
+gl.bindVertexArray(gl.createVertexArray());
+
+function loadImg(name) {
+  return new Promise((res, rej) => {
+    const im = new Image(); im.decoding = 'async';
+    im.onload = () => res(im); im.onerror = () => rej(new Error('Bild fehlt: ' + name));
+    im.src = './assets/' + name + '?v=' + ASSET_V;
+  });
+}
+function texFrom(img, raw) {
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, raw ? gl.NONE : gl.BROWSER_DEFAULT_WEBGL);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+function pixelsOf(img) {      // Maske für das Antippen auf der CPU
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0);
+  return { w: c.width, h: c.height, d: x.getImageData(0, 0, c.width, c.height).data };
+}
+async function loadView(key) {
+  const v = VIEWS[key];
+  const names = [v.base, v.blur, v.orig || v.base, ...[0, 1, 2, 3].map(i => `${v.masks}_m${i}.png`)];
+  const imgs = await Promise.all(names.map(loadImg));
+  v.tex = imgs.map((im, i) => texFrom(im, i >= 3));
+  v.cpu = imgs.slice(3, 6).map(pixelsOf);
+  v.disp = new Float32Array(DW * DH * 2);
+  v.dispTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, v.dispTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, DW, DH, 0, gl.RG, gl.FLOAT, v.disp);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  v.ready = true;
+  updateWarp(key);
+  return v;
 }
 
-/* ---------- Antippen: Muskelgruppe finden ---------- */
-const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-let down = null;
-canvas.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
-canvas.addEventListener('pointerup', e => {
-  if (!down || !body) return;
-  const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
-  if (moved > 8 || performance.now() - down.t > 500) { down = null; return; }
-  down = null;
-  ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
-  ray.setFromCamera(ndc, camera);
-  const hit = ray.intersectObject(body, false)[0];
-  if (!hit) { select(null); return; }
-  const geo = body.geometry, A = geo.getAttribute('groupsA'), B = geo.getAttribute('groupsB'), C = geo.getAttribute('groupsC');
-  const w = new Array(9).fill(0);
-  for (const i of [hit.face.a, hit.face.b, hit.face.c]) {
-    w[0] += A.getX(i); w[1] += A.getY(i); w[2] += A.getZ(i); w[3] += A.getW(i);
-    w[4] += B.getX(i); w[5] += B.getY(i); w[6] += B.getZ(i); w[7] += B.getW(i); w[8] += C.getX(i);
+/* ---------- Körper: Verformung und Definition aus den Reglern ---------- */
+function groupSize(gi) { return clamp((state.muscle - DEF.muscle) / 100 * 0.9 + (state.groups[GROUPS[gi]] - DEF.group) / 100 * 1.1, -1, 1); }
+function fatAmount() { return state.fat >= DEF.fat ? (state.fat - DEF.fat) / (100 - DEF.fat) : (state.fat - DEF.fat) / DEF.fat * 0.6; }
+function updateWarp(key) {
+  const v = VIEWS[key]; if (!v.ready) return;
+  const A = v.warp.map(([g, x, y, rx, ry, deg, k]) => {
+    const s = g < 0 ? 0.17 * k * fatAmount() : 0.13 * k * groupSize(g);
+    const r = deg * Math.PI / 180;
+    return { x, y, irx: 1 / rx, iry: 1 / ry, c: Math.cos(r), sn: Math.sin(r), s };
+  }).filter(a => Math.abs(a.s) > 1e-4);
+  const d = v.disp; d.fill(0);
+  for (let j = 0; j < DH; j++) {
+    const py = (j + 0.5) / DH * IH;
+    for (let i = 0; i < DW; i++) {
+      const px = (i + 0.5) / DW * IW;
+      let dx = 0, dy = 0;
+      for (const a of A) {
+        const ox = px - a.x, oy = py - a.y;
+        const u = (a.c * ox + a.sn * oy) * a.irx, w = (-a.sn * ox + a.c * oy) * a.iry;
+        const rr = u * u + w * w;
+        if (rr < 1) { const f = (1 - rr) * (1 - rr) * a.s; dx += f * ox; dy += f * oy; }
+      }
+      const o = (j * DW + i) * 2; d[o] = dx / IW; d[o + 1] = dy / IH;
+    }
   }
-  const best = w.indexOf(Math.max(...w));
-  select(w[best] > 0.6 ? GROUPS[best] : null);   // Summe über 3 Ecken, also Ø > 0,2
+  gl.bindTexture(gl.TEXTURE_2D, v.dispTex);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, DW, DH, gl.RG, gl.FLOAT, d);
+  dirty = true;
+}
+function relDef(m, f) { return clamp(1.25 - 1.6 * f, 0.05, 1.15) * (0.45 + 0.65 * m); }
+function gains() {
+  const rel = relDef(state.muscle / 100, state.fat / 100) / relDef(DEF.muscle / 100, DEF.fat / 100);
+  const per = GROUPS.map(g => (state.groups[g] - DEF.group) / 100 * 0.6);
+  per[8] -= Math.max(0, fatAmount()) * 0.35;       // Bauch verliert mit Körperfett zuerst die Zeichnung
+  return { base: clamp(0.35 + 0.65 * rel, 0.3, 1.55), per };
+}
+function applyBody() { updateWarp('stand'); updateWarp('bench'); dirty = true; }
+
+/* ---------- Kamera: Bildausschnitt, Zoom, Verschieben ---------- */
+const panel = document.getElementById('panel'), grip = document.getElementById('grip');
+const phone = () => innerWidth < 900;
+const safeProbe = document.createElement('div');
+safeProbe.style.cssText = 'position:fixed;left:0;bottom:0;width:1px;height:env(safe-area-inset-bottom,0px);pointer-events:none;visibility:hidden';
+document.body.appendChild(safeProbe);
+const head = document.querySelector('.top');
+function area() {
+  const top = head.getBoundingClientRect().bottom + 10;
+  let right = innerWidth, bottom = innerHeight - 10;
+  if (phone()) bottom = innerHeight - (parseFloat(panel.style.getPropertyValue('--peek')) || 34) - safeProbe.offsetHeight - 8;
+  else if (!panel.classList.contains('closed')) right = innerWidth - 416;
+  return { x0: 10, y0: top, x1: right - 10, y1: Math.max(top + 100, bottom) };
+}
+const cam = { cx: 0, cy: 0, z: 1, tcx: 0, tcy: 0, tz: 1 };
+function fitScale(A, F) { return Math.min((A.x1 - A.x0) / (F[2] - F[0]), (A.y1 - A.y0) / (F[3] - F[1])); }
+function clampCam(c, A) {
+  const F = VIEWS[state.view].focus, s = fitScale(A, F) * c.z;
+  const hw = (A.x1 - A.x0) / 2 / s, hh = (A.y1 - A.y0) / 2 / s;
+  const mx = (F[0] + F[2]) / 2, my = (F[1] + F[3]) / 2;
+  c.cx = F[2] - F[0] > 2 * hw ? clamp(c.cx, F[0] + hw, F[2] - hw) : mx;
+  c.cy = F[3] - F[1] > 2 * hh ? clamp(c.cy, F[1] + hh, F[3] - hh) : my;
+}
+function resetCam(instant) {
+  const F = VIEWS[state.view].focus;
+  cam.tcx = (F[0] + F[2]) / 2; cam.tcy = (F[1] + F[3]) / 2; cam.tz = 1;
+  if (instant) { cam.cx = cam.tcx; cam.cy = cam.tcy; cam.z = 1; }
+  dirty = true;
+}
+function screenMap(c = cam) {     // Bildpixel -> CSS-Pixel
+  const A = area(), F = VIEWS[state.view].focus, s = fitScale(A, F) * c.z;
+  return { s, ax: (A.x0 + A.x1) / 2, ay: (A.y0 + A.y1) / 2, cx: c.cx, cy: c.cy, A };
+}
+const toImage = (x, y, m = screenMap()) => [(x - m.ax) / m.s + m.cx, (y - m.ay) / m.s + m.cy];
+function zoomAt(x, y, factor) {
+  const m = screenMap({ cx: cam.tcx, cy: cam.tcy, z: cam.tz });
+  const [ix, iy] = toImage(x, y, m);
+  const t = { cx: 0, cy: 0, z: clamp(cam.tz * factor, 1, 5) };
+  const s = m.s / cam.tz * t.z;
+  t.cx = ix - (x - m.ax) / s; t.cy = iy - (y - m.ay) / s;
+  clampCam(t, m.A);
+  cam.tcx = t.cx; cam.tcy = t.cy; cam.tz = t.z; cam.cx = t.cx; cam.cy = t.cy; cam.z = t.z; dirty = true;
+}
+function panBy(dx, dy) {
+  const m = screenMap({ cx: cam.tcx, cy: cam.tcy, z: cam.tz });
+  const t = { cx: cam.tcx - dx / m.s, cy: cam.tcy - dy / m.s, z: cam.tz };
+  clampCam(t, m.A);
+  cam.tcx = cam.cx = t.cx; cam.tcy = cam.cy = t.cy; dirty = true;
+}
+
+/* ---------- Antippen, Ziehen, Zoomen ---------- */
+const pts = new Map();
+let gesture = null, lastTap = 0;
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId);
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pts.size === 1) gesture = { x: e.clientX, y: e.clientY, t: performance.now(), moved: false };
+  else if (gesture) gesture.moved = true;
 });
+canvas.addEventListener('pointermove', e => {
+  const p = pts.get(e.pointerId); if (!p) return;
+  if (pts.size === 2) {
+    const [a, b] = [...pts.values()];
+    const d0 = Math.hypot(a.x - b.x, a.y - b.y), m0 = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+    p.x = e.clientX; p.y = e.clientY;
+    const d1 = Math.hypot(a.x - b.x, a.y - b.y), m1 = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+    panBy(m1[0] - m0[0], m1[1] - m0[1]);
+    if (d0 > 0) zoomAt(m1[0], m1[1], d1 / d0);
+    return;
+  }
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY;
+  if (gesture && !gesture.moved && Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) > 8) gesture.moved = true;
+  if (gesture && gesture.moved) panBy(dx, dy);
+});
+function up(e) {
+  if (!pts.delete(e.pointerId)) return;
+  if (pts.size || !gesture) return;
+  const g = gesture; gesture = null;
+  if (g.moved || performance.now() - g.t > 500 || e.type === 'pointercancel') return;
+  const now = performance.now();
+  if (now - lastTap < 320) { resetCam(false); lastTap = 0; return; }   // Doppeltippen: Ausschnitt zurücksetzen
+  lastTap = now;
+  select(groupAt(e.clientX, e.clientY));
+}
+canvas.addEventListener('pointerup', up);
+canvas.addEventListener('pointercancel', up);
+canvas.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+
+function groupAt(x, y) {
+  const v = VIEWS[state.view]; if (!v.ready) return null;
+  let [ix, iy] = toImage(x, y);
+  if (ix < 0 || iy < 0 || ix >= IW || iy >= IH) return null;
+  const i = clamp(Math.floor(ix / IW * DW), 0, DW - 1), j = clamp(Math.floor(iy / IH * DH), 0, DH - 1);
+  ix -= v.disp[(j * DW + i) * 2] * IW; iy -= v.disp[(j * DW + i) * 2 + 1] * IH;
+  const { w, h } = v.cpu[0];
+  const mx = clamp(Math.round(ix / IW * w), 0, w - 1), my = clamp(Math.round(iy / IH * h), 0, h - 1), o = (my * w + mx) * 4;
+  const vals = [];
+  for (const c of v.cpu) vals.push(c.d[o] / 255, c.d[o + 1] / 255, c.d[o + 2] / 255);
+  const best = vals.indexOf(Math.max(...vals));
+  return vals[best] > 0.45 ? GROUPS[best] : null;
+}
 const tip = document.getElementById('tip');
 function select(g) {
-  state.sel = g;
-  applyGlow();
+  state.sel = g; dirty = true;
   document.querySelectorAll('.sl[data-g]').forEach(el => el.classList.toggle('sel', el.dataset.g === g));
   if (!g) { tip.hidden = true; return; }
   tip.hidden = false;
   document.getElementById('tipName').textContent = gLabel(g);
   document.getElementById('tipVal').textContent = state.groups[g] + ' %';
-  selFlash = 1;
 }
-let selFlash = 0;
 
 /* ---------- Bedienung ---------- */
 function setEx(ex) {
-  state.ex = ex;
+  state.ex = ex; dirty = true;
   document.querySelectorAll('[data-ex]').forEach(b => b.classList.toggle('on', b.dataset.ex === ex));
-  applyGlow();
 }
 document.querySelectorAll('[data-ex]').forEach(b => b.addEventListener('click', () => setEx(b.dataset.ex)));
-document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setView(state.pose === 'bench' && b.dataset.view === 'front' ? 'bench' : b.dataset.view)));
-document.querySelectorAll('[data-pose]').forEach(b => b.addEventListener('click', () => {
-  document.querySelectorAll('[data-pose]').forEach(x => x.classList.toggle('on', x === b));
-  if (state.pose !== b.dataset.pose) applyPose(b.dataset.pose);
-}));
-const panel = document.getElementById('panel'), grip = document.getElementById('grip');
-const phone = () => innerWidth < 900;
-// Auf dem Handy startet das Bedienfeld eingeklappt: sichtbar bleiben Ansicht, Pose und Übungen
+let switching = false;
+function setView(key) {
+  document.querySelectorAll('[data-pose]').forEach(x => x.classList.toggle('on', x.dataset.pose === key));
+  if (key === state.view || switching) return;
+  switching = true;
+  canvas.classList.add('fade');
+  setTimeout(async () => {
+    try { if (!VIEWS[key].ready) await (VIEWS[key].loading || (VIEWS[key].loading = loadView(key))); }
+    catch (e) { console.error(e); switching = false; canvas.classList.remove('fade'); return; }
+    state.view = key; select(state.sel); resetCam(true); dirty = true;
+    switching = false; requestAnimationFrame(() => canvas.classList.remove('fade'));
+  }, 180);
+}
+document.querySelectorAll('[data-pose]').forEach(b => b.addEventListener('click', () => setView(b.dataset.pose)));
+// Auf dem Handy startet das Bedienfeld eingeklappt: sichtbar bleiben Pose und Übungen
 function layoutPanel() {
   const chips = panel.querySelector('.chips');
   panel.style.setProperty('--peek', (chips.offsetTop + chips.offsetHeight + 14) + 'px');
+  dirty = true;
 }
 function setPanel(open) {
-  panel.classList.toggle('closed', !open); grip.setAttribute('aria-expanded', String(open));
+  panel.classList.toggle('closed', !open); grip.setAttribute('aria-expanded', String(open)); dirty = true;
 }
 grip.addEventListener('click', () => setPanel(panel.classList.contains('closed')));
 layoutPanel(); setPanel(!phone());
-addEventListener('resize', layoutPanel);
-// Figur über dem Bedienfeld zentrieren (verschobener Bildausschnitt statt kleinerer Figur)
-let viewOff = 0, viewOffX = 0;
-function coveredBottom() {
-  if (!phone()) return 0;
-  const r = panel.getBoundingClientRect();
-  return Math.max(0, Math.min(innerHeight - r.top, innerHeight * 0.42));
-}
 function bindSlider(input, out, get, set) {
   const upd = () => { input.value = get(); out.textContent = get(); input.style.setProperty('--p', get() + '%'); };
   input.addEventListener('input', () => { set(+input.value); upd(); applyBody(); if (state.sel) select(state.sel); });
@@ -558,52 +362,72 @@ for (const g of GROUPS) {
 }
 document.getElementById('reset').addEventListener('click', () => {
   state.muscle = DEF.muscle; state.fat = DEF.fat; for (const g of GROUPS) state.groups[g] = DEF.group;
-  updaters.forEach(u => u()); applyBody(); setEx(''); select(null);
+  updaters.forEach(u => u()); applyBody(); setEx(''); select(null); resetCam(false);
 });
 
-/* ---------- Schleife ---------- */
-const fpsEl = document.getElementById('fps');
-let last = performance.now(), acc = 0, frames = 0, lowCount = 0;
-const camAz = new THREE.Vector3();
+/* ---------- Zeichnen ---------- */
+const selVec = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(innerWidth * dpr); canvas.height = Math.round(innerHeight * dpr);
+  layoutPanel(); dirty = true;
+}
+addEventListener('resize', resize);
+const v3 = (arr, i) => [arr[i], arr[i + 1], arr[i + 2]];
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  U.uTime.value = now / 1000;
-  U.uGlowK.value += ((state.ex ? 1 : 0) - U.uGlowK.value) * Math.min(1, dt * 5);
-  U.uSelK.value += ((state.sel ? 1 : 0) - U.uSelK.value) * Math.min(1, dt * 8);
-  if (camAnim) {
-    camAnim.k = Math.min(1, camAnim.k + dt / 0.8);
-    const k = 1 - Math.pow(1 - camAnim.k, 3);
-    camera.position.lerpVectors(camAnim.p0, camAnim.p1, k); controls.target.lerpVectors(camAnim.t0, camAnim.t1, k);
-    if (camAnim.k >= 1) camAnim = null;
+  const v = VIEWS[state.view];
+  const ex = EXERCISES[state.ex];
+  const gT = ex ? 1 : 0, sT = state.sel ? 1 : 0;
+  let anim = Math.abs(gT - glowK) > 0.002 || Math.abs(sT - selK) > 0.002 || glowK > 0.002;
+  glowK += (gT - glowK) * Math.min(1, dt * 5);
+  selK += (sT - selK) * Math.min(1, dt * 8);
+  const k = Math.min(1, dt * 10);
+  if (Math.abs(cam.tcx - cam.cx) + Math.abs(cam.tcy - cam.cy) > 0.05 || Math.abs(cam.tz - cam.z) > 1e-4) {
+    cam.cx += (cam.tcx - cam.cx) * k; cam.cy += (cam.tcy - cam.cy) * k; cam.z += (cam.tz - cam.z) * k; anim = true;
   }
-  const off = coveredBottom() * 0.5 - (phone() ? 18 : 0);
-  const offX = !phone() && !panel.classList.contains('closed') ? 200 : 0;   // Desktop: Mitte der freien Fläche
-  if (Math.abs(off - viewOff) > 0.5 || Math.abs(offX - viewOffX) > 0.5) {
-    viewOff += (off - viewOff) * Math.min(1, dt * 8);
-    viewOffX += (offX - viewOffX) * Math.min(1, dt * 8);
-    camera.setViewOffset(innerWidth, innerHeight, viewOffX, viewOff, innerWidth, innerHeight);
-  }
-  controls.update();
-  // Licht-Rig folgt der Kamera um die Hochachse
-  camAz.copy(camera.position).sub(controls.target);
-  rig.rotation.y = Math.atan2(camAz.x, camAz.z);
-  keyTarget.position.copy(controls.target);
-  ringScale += (ringTarget - ringScale) * Math.min(1, dt * 4);
-  ring.scale.setScalar(ringScale);
-  updatePose(dt);
-  composer.render(dt);
-  frames++; acc += dt;
-  if (acc >= 1) {
-    const fps = frames / acc; fpsEl.textContent = Math.round(fps);
-    if (fps < 45 && pixelRatio > 1) { if (++lowCount >= 2) { pixelRatio = Math.max(1, pixelRatio - 0.25); resize(); lowCount = 0; } } else lowCount = 0;
-    frames = 0; acc = 0;
+  if (v.ready && (dirty || anim)) {
+    dirty = false;
+    const m = screenMap();
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    v.tex.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + [0, 1, 2, 3, 4, 5, 6][i]); gl.bindTexture(gl.TEXTURE_2D, t); });
+    gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, v.dispTex);
+    gl.uniform2f(U.uRes, canvas.width, canvas.height);
+    gl.uniform2f(U.uImg, IW, IH);
+    gl.uniform1f(U.uScale, m.s * dpr);
+    gl.uniform2f(U.uOff, (m.ax - m.cx * m.s) * dpr, (m.ay - m.cy * m.s) * dpr);
+    const gn = gains();
+    gl.uniform1f(U.uGain, gn.base);
+    gl.uniform3f(U.uGainA, ...v3(gn.per, 0)); gl.uniform3f(U.uGainB, ...v3(gn.per, 3)); gl.uniform3f(U.uGainC, ...v3(gn.per, 6));
+    // Leuchten: pulsiert leicht. Beim Bankdrücken in der Bank-Ansicht zeigt das Original-Bild von Gemini das Leuchten.
+    const pulse = 0.82 + 0.18 * Math.sin(now / 1000 * 2.6);
+    const gw = GROUPS.map(g => (ex && ex.w[g] || 0) * glowK * pulse);
+    let origK = 0;
+    if (v.orig && state.ex === 'bench') { origK = glowK * (0.86 + 0.14 * Math.sin(now / 1000 * 2.6)); for (const g of ['Brust', 'Trizeps', 'Schultern']) gw[GROUPS.indexOf(g)] = 0; }
+    gl.uniform3f(U.uGlowA, ...v3(gw, 0)); gl.uniform3f(U.uGlowB, ...v3(gw, 3)); gl.uniform3f(U.uGlowC, ...v3(gw, 6));
+    gl.uniform1f(U.uOrigK, origK);
+    gl.uniform1f(U.uHalo, 0.75);
+    selVec.fill(0); if (state.sel) selVec[GROUPS.indexOf(state.sel)] = 1;
+    gl.uniform3f(U.uSelA, ...v3(selVec, 0)); gl.uniform3f(U.uSelB, ...v3(selVec, 3)); gl.uniform3f(U.uSelC, ...v3(selVec, 6));
+    gl.uniform1f(U.uSelK, selK);
+    gl.uniform3f(U.uBg, ...BG);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   requestAnimationFrame(frame);
 }
-resize();
-setView('front', true);
+
+/* ---------- Start ---------- */
+resize(); resetCam(true);
+(VIEWS.stand.loading = loadView('stand')).then(() => {
+  document.getElementById('load').classList.add('done');
+  dirty = true; window.__avatarReady = true;
+  VIEWS.bench.loading = loadView('bench').catch(e => console.error(e));   // zweite Ansicht im Hintergrund
+}).catch(e => { loadTxt.textContent = 'Fehler beim Laden: ' + e.message; console.error(e); });
 requestAnimationFrame(frame);
-load().catch(e => { loadTxt.textContent = 'Fehler beim Laden: ' + e.message; console.error(e); });
+
+/* Testzugang für Prüfskripte */
+window.__lab = { state, setView, setEx, select, applyBody, groupAt, toImage, cam, resetCam, VIEWS,
+  toScreen: (x, y) => { const m = screenMap(); return [(x - m.cx) * m.s + m.ax, (y - m.cy) * m.s + m.ay]; } };
 
 /* Offline: eigener Service Worker nur für diesen Ordner (Scope ./), unabhängig von der App */
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});

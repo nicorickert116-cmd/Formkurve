@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<meta name="theme-color" content="#06090A">
+<meta name="theme-color" content="#050706">
 <meta name="robots" content="noindex">
 <title>Formkurve · Avatar-Labor</title>
 <script>
@@ -45,16 +45,14 @@
 })();
 </script>
 <link rel="stylesheet" href="./style.css">
-<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons":"./vendor/three-addons.min.js"}}</script>
 </head>
 <body>
-<canvas id="c" aria-label="3D-Avatar, mit dem Finger drehen, mit zwei Fingern zoomen"></canvas>
+<canvas id="c" aria-label="Avatar: Muskel antippen, mit zwei Fingern zoomen"></canvas>
 <header class="top">
   <div>
     <div class="eyebrow">Formkurve · Labor</div>
     <h1>Avatar</h1>
   </div>
-  <div class="stat"><b id="fps">–</b><span>fps</span></div>
 </header>
 <div id="tip" class="tip" hidden><div class="tip-name" id="tipName"></div><div class="tip-val"><b id="tipVal"></b><span>Muskelstand</span></div></div>
 <div id="load" class="load"><div class="ring-spin"></div><span id="loadTxt">Avatar wird geladen …</span></div>
@@ -62,11 +60,8 @@
   <button id="grip" class="grip" aria-label="Regler ein- oder ausblenden" aria-expanded="true"><i></i></button>
   <div class="panel-in">
     <div class="row">
-      <div class="seg" role="group" aria-label="Ansicht">
-        <button data-view="front" class="on">Vorne</button><button data-view="side">Seite</button><button data-view="back">Hinten</button>
-      </div>
       <div class="seg" role="group" aria-label="Pose">
-        <button data-pose="stand" class="on">Stehen</button><button data-pose="bench">Bankdrücken</button>
+        <button data-pose="stand" class="on">Stehen</button><button data-pose="bench">Auf der Bank</button>
       </div>
     </div>
     <div class="eyebrow sec">Übung leuchtet</div>
@@ -79,7 +74,7 @@
     <div class="eyebrow sec">Muskelstand je Gruppe</div>
     <div id="groups"></div>
     <button id="reset" class="btn">Zurücksetzen</button>
-    <p class="note">Testseite, nicht Teil der App. Antippen eines Muskels zeigt Gruppe und Muskelstand.</p>
+    <p class="note">Testseite, nicht Teil der App. Avatar-Bilder mit Google Gemini erstellt. Muskel antippen zeigt Gruppe und Muskelstand, zwei Finger zoomen, doppelt tippen setzt den Ausschnitt zurück.</p>
   </div>
 </section>
 <script>

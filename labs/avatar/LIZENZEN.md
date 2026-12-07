@@ -1,24 +1,18 @@
 # Lizenzen – Avatar-Labor
 
-Diese Testseite (`labs/avatar/`) ist nicht Teil der App. Sie bündelt nur Fremdmaterial mit freien Lizenzen.
+Diese Testseite (`labs/avatar/`) ist nicht Teil der App.
 
-| Bestandteil | Datei(en) | Quelle | Lizenz |
+| Bestandteil | Datei(en) | Herkunft | Lizenz / Rechte |
 |---|---|---|---|
-| Körpermodell (Basis-Mesh hm08, UV-Layout) | `assets/avatar.glb` | MakeHuman / MPFB2 (github.com/makehumancommunity/mpfb2, Stand 05.12.2026) | **CC0 1.0** |
-| Formziele (Muskel, Gewicht, Proportionen, regionale Muskel-Targets) | als Morph-Targets in `assets/avatar.glb` | MakeHuman / MPFB2 | **CC0 1.0** |
-| Skelett und Hautgewichte (Rig „game_engine“) | Skin in `assets/avatar.glb` | MakeHuman / MPFB2 | **CC0 1.0** |
-| Kopf ohne Gesicht, Hals, Shorts-Geometrie, Muskelregionen, Muskeldefinition | `assets/avatar.glb`, `assets/skin_*.{jpg,png}` | selbst erstellt (prozedural, siehe `pipeline/`) | wie das Repo |
-| Hauttextur, Normal Map, AO/Rauheit | `assets/skin_albedo.jpg`, `assets/skin_normal.png`, `assets/skin_orm.jpg` | selbst gebacken, keine fremden Fotos/Texturen | wie das Repo |
-| three.js r187 (fest, lokal) | `vendor/three.*.min.js`, `vendor/three-addons.min.js` | github.com/mrdoob/three.js | **MIT** (`vendor/THREE-LICENSE.txt`) |
-| meshoptimizer-Decoder (in `three-addons.min.js`) | `vendor/three-addons.min.js` | github.com/zeux/meshoptimizer | **MIT** |
+| Avatar-Bilder (stehend, Bankdrücken) | `assets/front.jpg`, `assets/bench.jpg` | von Nico mit Google Gemini erstellt, unverändert | Nutzung nach den Bedingungen von Google für Gemini-Ausgaben; keine fremden Fotos |
+| Abgeleitete Dateien (Muskelmasken, Bankbild ohne Leuchten, unscharfe Fassungen) | `assets/*_m0..m3.png`, `assets/bench_off.jpg`, `assets/*_blur.jpg` | selbst erstellt aus den beiden Bildern mit `werkzeug/masken.py` | wie das Repo |
+| Anzeige (WebGL2-Shader, Bedienung) | `main.js`, `index.html`, `style.css`, `sw.js` | selbst geschrieben, ohne Bibliotheken | wie das Repo |
 | Schriften Barlow / Barlow Condensed | `fonts/*.woff2` | Jeremy Tribby, wie bereits in der App | **SIL Open Font License 1.1** |
 
 ## Einzelheiten
 
-**MakeHuman / MPFB2.** Laut `LICENSE.md` von MPFB2 sind alle Assets (Basis-Mesh, Targets und Modifier, Rigs, Posen, Mesh-Daten) unter CC0 1.0 freigegeben. Der Programmcode von MPFB2 steht unter GPLv3, wird hier aber **nicht** verwendet: Genutzt wurden nur die Daten, verarbeitet mit eigenen Skripten (`pipeline/`). Das MakeHuman-Team erhebt laut derselben Datei keinerlei Anspruch auf Exporte und daraus erzeugte Modelle. Eine Namensnennung ist nicht nötig, sie steht hier trotzdem.
+**Muskelgruppen.** Die neun Gruppen entsprechen `GROUPS` der App. Ihre Flächen sind von Hand als Polygone und Kapseln auf die beiden Bilder gelegt (`werkzeug/masken.py`) und auf die erkannte Haut bzw. die Shorts beschnitten. Es wurde kein fremder Anatomie-Datensatz verwendet.
 
-**Gesicht entfernt.** Der Kopf des Basis-Meshes wurde oberhalb des Halses abgeschnitten und durch einen glatten, gesichtslosen Puppenkopf ersetzt (analytische Form, biharmonisch geglättet). Es gibt keine Augen, Nase, Mund oder Haare.
+**Leuchten.** Im Bankdrückbild ist das rote Leuchten von Gemini bereits enthalten. `bench_off.jpg` ist dieselbe Aufnahme mit zurückgerechneter Hautfarbe, damit andere Übungen dort andere Muskeln leuchten lassen können. Beim Bankdrücken zeigt die Seite das Original-Leuchten.
 
-**Muskelregionen.** Die neun Gruppen entsprechen `GROUPS` der App. Sie sind **selbst definiert**, und zwar aus Gelenkpositionen des Skeletts und vermessenen Oberflächenmerkmalen (Brustwarzen, Nabel, Rippenbogen, Schlüsselbein …). Z-Anatomy (CC BY-SA 4.0) wurde **nicht** verwendet, deshalb gilt hier keine Share-Alike-Pflicht.
-
-**Nicht im Paket.** gltf-transform (MIT) und meshoptimizer (MIT) wurden nur als Werkzeuge zum Komprimieren benutzt.
+**Frühere 3D-Fassung.** Der erste Versuch mit einem 3D-Modell (MakeHuman/MPFB2, CC0; three.js, MIT) ist nicht mehr Teil der Seite. Er steht nur noch in der Git-Historie (Commit 2bccb38).
