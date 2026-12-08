@@ -1,9 +1,9 @@
 /* Formkurve · Avatar-Labor
    Testseite, nicht Teil der App. Gezeigt werden Nicos mit Google Gemini erstellte Avatar-Bilder (./assets):
-   eine 360°-Drehung aus seinem Gemini-Video (48 Bilder, werkzeug/drehen.py) und das Bankdrückbild.
+   eine 360°-Drehung aus seinem Gemini-Video (96 Bilder, werkzeug/drehen.py) und das Bankdrückbild.
    Die Muskelgruppen liegen als Masken daneben (werkzeug/masken.py, drehen.py). Ein WebGL2-Shader rechnet daraus
-   Leuchten je Übung, Auswahl beim Antippen, Muskel- und Fettregler (Bildverformung und Definition) und blendet beim
-   Drehen entlang der Bewegung zwischen zwei Nachbarbildern über. */
+   rotes Leuchten je Übung und für den angetippten Muskel (an den Beinen auch durch die Shorts), Muskel- und Fettregler
+   (Bildverformung und Definition) und blendet beim Drehen entlang der Bewegung zwischen zwei Nachbarbildern über. */
 
 /* ---------- Muskelgruppen wie in der App (GROUPS in src/app/02_library.js), Reihenfolge = Maskenkanäle ---------- */
 const GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po & Beinbeuger', 'Waden', 'Rumpf'];
@@ -14,28 +14,29 @@ const EXERCISES = {
   pullup: { name: 'Klimmzüge', w: { 'Rücken': 1, Bizeps: 0.6, Schultern: 0.3, Rumpf: 0.2 } },
 };
 const DEF = { muscle: 60, fat: 22, group: 50 };
-const ASSET_V = '5';
+const ASSET_V = '6';
 const BG = [5 / 255, 7 / 255, 6 / 255];
 
 /* Ansichten. w/h: Bildgröße, focus: Ausschnitt [x0, y0, x1, y1] in Bildpixeln, n: Bilder, dw/dh: Raster der Verformung.
-   turn: 48 Bilder im Abstand von 7,5°, Bild 0 = vorne. marks: Bildnummer zu den Knöpfen. */
+   turn: 96 Bilder im Abstand von 3,75°, Bild 0 = vorne. marks: Bildnummer zu den Knöpfen. wmT: Kacheln der Verformungsmasken
+   je Bild (die vierte enthält Kopf, Hals, Hände und Füße, die beim Wachsen der Muskeln nicht überdeckt werden). */
 const VIEWS = {
   turn: {
-    n: 48, cols: 8, w: 384, h: 720, focus: [44, 22, 340, 712], dw: 80, dh: 150,
-    marks: { stand: 0, q34: 6, side: 13, back: 25 },
+    n: 96, cols: 8, w: 384, h: 720, focus: [44, 22, 340, 712], dw: 80, dh: 150, wmT: 4,
+    marks: { stand: 0, q34: 12, side: 26, back: 50 },
     plate: [448, 0, 1280, 720],          // Studiohintergrund: Lage des Ausschnitts darin und Größe (ganze Videobreite)
   },
   bench: {
-    n: 1, cols: 1, w: 2000, h: 1116, focus: [350, 300, 1365, 1065], dw: 250, dh: 140,
+    n: 1, cols: 1, w: 2000, h: 1116, focus: [350, 300, 1365, 1065], dw: 250, dh: 140, wmT: 3,
     base: 'bench_off.jpg', orig: 'bench.jpg', blur: 'bench_blur.jpg', masks: 'bench',
   },
 };
 
 const state = { muscle: DEF.muscle, fat: DEF.fat, groups: Object.fromEntries(GROUPS.map(g => [g, DEF.group])), ex: '', sel: null, view: 'turn' };
-const turn = { ang: 0, vel: 0, target: null, drag: false };    // Drehung in Bildern (0 … 48)
+const turn = { ang: 0, vel: 0, target: null, drag: false };    // Drehung in Bildern (0 … 96)
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const mod = (a, n) => ((a % n) + n) % n;
-let dirty = true, glowK = 0, selK = 0, last = performance.now(), dpr = 1, bodyVer = 1;
+let dirty = true, glowK = 0, selK = 0, selShown = null, last = performance.now(), dpr = 1, bodyVer = 1;
 
 /* ---------- WebGL2 ---------- */
 const canvas = document.getElementById('c');
@@ -52,8 +53,8 @@ uniform sampler2DArray uBase, uBlur, uOrig, uM0, uM1, uM2, uM3, uDisp, uFlow;
 uniform sampler2D uPlate;
 uniform vec4 uPlateR;
 uniform vec2 uRes, uOff, uImg;
-uniform float uScale, uGain, uOrigK, uSelK, uHalo, uFade, uLa, uLb, uT;
-uniform vec3 uGlowA, uGlowB, uGlowC, uSelA, uSelB, uSelC, uGainA, uGainB, uGainC, uBg;
+uniform float uScale, uGain, uOrigK, uHalo, uFade, uLa, uLb, uT;
+uniform vec3 uGlowA, uGlowB, uGlowC, uGainA, uGainB, uGainC, uBg;
 out vec4 o;
 vec2 qa, qb;
 // Zwei Nachbarbilder der Drehung: Bild A an qa, Bild B an qb, gemischt nach uT (beim Stillstand nur A)
@@ -88,19 +89,16 @@ void main() {
   col += (texture(uOrig, vec3(qa, uLa)).rgb - base) * uOrigK;           // Original-Leuchten aus dem Gemini-Bild (nur Bank)
   float gw = clamp(dot(a, uGlowA) + dot(b, uGlowB) + dot(c, uGlowC), 0.0, 1.0) * skin;
   col = mix(col, glowCol(col), gw);
+  // Durch die Shorts: Oberschenkel und Po scheinen weich rot durch den dunklen Stoff, Falten fangen etwas mehr Licht
+  float cloth = clamp(sk.g - skin, 0.0, 1.0);
+  float gs = clamp(dot(SL(uM0, 1.5).rgb, uGlowA) + dot(SL(uM1, 1.5).rgb, uGlowB) + dot(SL(uM2, 1.5).rgb, uGlowC), 0.0, 1.0) * cloth;
+  col += vec3(0.78, 0.08, 0.05) * gs * (0.26 + 2.2 * dot(base, vec3(0.3, 0.55, 0.15)));
   vec3 ha = soft(uM0), hb = soft(uM1), hc = soft(uM2);
   float halo = clamp(dot(ha, uGlowA) + dot(hb, uGlowB) + dot(hc, uGlowC), 0.0, 1.0);
-  col += vec3(0.62, 0.07, 0.04) * halo * uHalo * (1.0 - 0.85 * skin) * (1.0 - 0.75 * sk.g * (1.0 - skin));   // Schein vor allem neben dem Körper, auf den Shorts nur ein Hauch
-  // Auswahl: Muskel hervorheben, Rest abdunkeln, türkise Kante
-  float s = dot(a, uSelA) + dot(b, uSelB) + dot(c, uSelC);
-  col *= 1.0 - 0.4 * uSelK * (1.0 - smoothstep(0.15, 0.6, s));
-  col = mix(col, col * 1.1 + vec3(0.0, 0.025, 0.025), smoothstep(0.3, 0.8, s) * uSelK);
-  float so = dot(SL(uM0, 0.5).rgb, uSelA) + dot(SL(uM1, 0.5).rgb, uSelB) + dot(SL(uM2, 0.5).rgb, uSelC);
-  float edge = 1.0 - smoothstep(0.0, 1.6 * max(fwidth(so), 1e-4), abs(so - 0.5));   // feine Linie, unabhängig vom Zoom
-  col += vec3(0.22, 0.88, 0.82) * edge * uSelK * 0.75;
+  col += vec3(0.62, 0.07, 0.04) * halo * uHalo * (1.0 - 0.85 * skin) * (1.0 - 0.75 * cloth);   // Schein vor allem neben dem Körper
   // Außerhalb des Bildausschnitts der ruhende Studiohintergrund (bei der Drehung), zum Rand hin in die Seitenfarbe
   vec2 e = min(ip, uImg - ip), pp = ip + uPlateR.xy, pe = min(pp, uPlateR.zw - pp);
-  vec3 outc = texture(uPlate, pp / uPlateR.zw).rgb * (1.0 - 0.4 * uSelK);
+  vec3 outc = texture(uPlate, pp / uPlateR.zw).rgb;
   col = mix(outc, col, clamp(min(e.x, e.y) + 0.5, 0.0, 1.0));
   o = vec4(mix(uBg, col, smoothstep(0.0, uFade, min(pe.x, pe.y))), 1.0);
 }`;
@@ -186,12 +184,12 @@ async function loadView(key) {
     const nb = v.n / v.cols, [blurI, m0, m1, m2, m3, flowI, wmI, plateI] = imgs.slice(nb);
     v.plateTex = tex2D(plateI);
     const baseTiles = imgs.slice(0, nb).flatMap(im => Array.from({ length: v.cols }, (_, i) => [im, i * v.w, 0]));
-    const base = stack(baseTiles, v.w, v.h);
+    const base = stack(baseTiles, v.w, v.h, { mip: false });   // wird nur vergrößert gezeigt: ohne Mipmaps (spart Speicher)
     const bg = grid(blurI, v.n, v.cols), blur = stack(bg.tiles, bg.w, bg.h, { mip: false });
     const ms = [m0, m1, m2, m3].map(im => { const g = grid(im, v.n, v.cols); return stack(g.tiles, g.w, g.h, { raw: true }); });
     const fg = grid(flowI, v.n, v.cols), flow = stack(fg.tiles, fg.w, fg.h, { mip: false, raw: true });
     v.tex = [base, blur, base, ...ms]; v.flow = flow;
-    v.cpu = [m0, m1, m2].map(im => pixelsOf(im, 0.5));
+    v.cpu = [m0, m1, m2].map(im => pixelsOf(im));
     v.wm = pixelsOf(wmI);
   } else {
     const names = [v.base, v.blur, v.orig || v.base, ...[0, 1, 2, 3].map(i => `${v.masks}_m${i}.png`), `${v.masks}_wm.png`];
@@ -205,6 +203,7 @@ async function loadView(key) {
     v.wm = pixelsOf(imgs[7]);
   }
   v.disp = Array.from({ length: v.n }, () => new Float32Array(v.dw * v.dh * 2));
+  v.thick = new Array(v.n).fill(null);
   v.dispVer = new Array(v.n).fill(0);
   v.fields = new Array(v.n).fill(null);
   v.dispTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, v.dispTex);
@@ -247,29 +246,44 @@ function gradField(B, DW, DH) {            // Gefälle, auf 1 normiert (zeigt in
   for (let n = 0; n < f.length; n++) f[n] /= mx;
   return f;
 }
-function prepFields(v, k) {
-  // Verformungsmasken: je Bild drei Kacheln dw x dh nebeneinander mit je drei Gruppen (werkzeug/masken.py, drehen.py)
-  const { dw: DW, dh: DH } = v, cs = v.w / DW, { w, d: px } = v.wm;          // cs: Bildpixel je Rasterzelle
-  const ox = (k % v.cols) * 3 * DW, oy = Math.floor(k / v.cols) * DH;
-  const G = GROUPS.map((_, g) => {
-    const a = new Float32Array(DW * DH), t = Math.floor(g / 3), c = g % 3;
-    for (let j = 0; j < DH; j++) for (let i = 0; i < DW; i++) a[j * DW + i] = px[((oy + j) * w + ox + t * DW + i) * 4 + c] / 255;
-    return a;
-  });
-  // Dicke je Gruppe = Fläche / Umfang (beim Kreis der halbe Radius, beim Streifen die halbe Breite), in Rasterzellen
-  const thick = G.map(a => {
+function wmTile(v, k, t, c) {               // Kachel t, Kanal c der Verformungsmasken von Bild k (werkzeug/masken.py, drehen.py)
+  const { dw: DW, dh: DH } = v, { w, d: px } = v.wm, a = new Float32Array(DW * DH);
+  const ox = ((k % v.cols) * v.wmT + t) * DW, oy = Math.floor(k / v.cols) * DH;
+  for (let j = 0; j < DH; j++) for (let i = 0; i < DW; i++) a[j * DW + i] = px[((oy + j) * w + ox + i) * 4 + c] / 255;
+  return a;
+}
+const groupMasks = (v, k) => GROUPS.map((_, g) => wmTile(v, k, Math.floor(g / 3), g % 3));
+// Dicke je Gruppe = Fläche / Umfang (beim Kreis der halbe Radius, beim Streifen die halbe Breite), in Rasterzellen
+function thickOf(v, k, G) {
+  if (v.thick[k]) return v.thick[k];
+  const { dw: DW, dh: DH } = v; G = G || groupMasks(v, k);
+  return (v.thick[k] = G.map(a => {
     let area = 0, per = 0;
     for (let j = 1; j < DH - 1; j++) for (let i = 1; i < DW - 1; i++) {
       const n = j * DW + i; area += a[n];
       per += Math.hypot((a[n + 1] - a[n - 1]) / 2, (a[n + DW] - a[n - DW]) / 2);
     }
     return area > 2 ? area / Math.max(per, 1) : 0;
+  }));
+}
+function prepFields(v, k) {
+  const { dw: DW, dh: DH } = v, cs = v.w / DW;          // cs: Bildpixel je Rasterzelle
+  const G = groupMasks(v, k), own = thickOf(v, k, G);
+  // Bei der Drehung die Dicke über die Nachbarbilder mitteln, damit die Muskeln beim Drehen nicht pumpen
+  const thick = own.map((t0, g) => {
+    if (!t0 || v.n < 5) return t0;
+    let s = 0, n = 0;
+    for (let d = -2; d <= 2; d++) { const t = thickOf(v, mod(k + d, v.n))[g]; if (t) { s += t; n++; } }
+    return Math.min(t0 * 1.5, s / n);
   });
   const fields = G.map((a, g) => thick[g] ? { f: gradField(blurGrid(a, clamp(thick[g], 0.8, 6), DW, DH), DW, DH), t: thick[g] * cs } : null);
   const F = new Float32Array(DW * DH);
   GROUPS.forEach((g, gi) => { const wt = FAT_W[g] || 0; if (wt) for (let n = 0; n < F.length; n++) F[n] += wt * G[gi][n]; });
   const tr = thick[8] || 4;
-  return (v.fields[k] = { groups: fields, fat: { f: gradField(blurGrid(F, clamp(1.6 * tr, 2, 10), DW, DH), DW, DH), t: tr * cs } });
+  // Geschützte Haut (Kopf, Hals, Hände, Füße): dort keine Verschiebung, Muskeln wachsen nicht darüber
+  let keep = null;
+  if (v.wmT > 3) { const P = blurGrid(wmTile(v, k, 3, 0), 1.2, DW, DH); keep = P.map(p => 1 - clamp(p * 1.6, 0, 1)); }
+  return (v.fields[k] = { groups: fields, keep, fat: { f: gradField(blurGrid(F, clamp(1.6 * tr, 2, 10), DW, DH), DW, DH), t: tr * cs } });
 }
 const muscleSize = () => state.muscle >= DEF.muscle ? (state.muscle - DEF.muscle) / (100 - DEF.muscle) : (state.muscle - DEF.muscle) / DEF.muscle;
 function groupSize(gi) { return clamp(0.6 * muscleSize() + 0.6 * (state.groups[GROUPS[gi]] - DEF.group) / 50, -1, 1); }
@@ -285,6 +299,7 @@ function updateWarp(v, k) {                // Verformung für Bild k, nur wenn s
   };
   fl.groups.forEach((f, gi) => f && add(f, groupSize(gi) * WARP.muscle * GROW[gi] * f.t));
   add(fl.fat, fatAmount() * WARP.fat * fl.fat.t);
+  if (fl.keep) for (let n = 0; n < fl.keep.length; n++) { d[2 * n] *= fl.keep[n]; d[2 * n + 1] *= fl.keep[n]; }
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, v.dispTex);
   gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, k, v.dw, v.dh, 1, gl.RG, gl.FLOAT, d);
   v.dispVer[k] = bodyVer;
@@ -362,7 +377,7 @@ function panBy(dx, dy) {
 /* ---------- Drehen ----------
    Waagerecht ziehen dreht den Avatar (nicht gezoomt). Nach dem Loslassen läuft die Drehung aus und rastet auf dem
    nächsten ganzen Bild ein; nur dort sind Masken und Antippen ganz genau. */
-const PX_PER_FRAME = 9;                    // CSS-Pixel Fingerweg je Bild (7,5°)
+const PX_PER_FRAME = 4.5;                  // CSS-Pixel Fingerweg je Bild (3,75°)
 function turnTo(k) {                       // auf kürzestem Weg zu Bild k drehen
   const n = VIEWS.turn.n; turn.vel = 0;
   turn.target = turn.ang + ((((k - turn.ang) % n) + 1.5 * n) % n - n / 2);
@@ -540,7 +555,6 @@ document.getElementById('reset').addEventListener('click', () => {
 });
 
 /* ---------- Zeichnen ---------- */
-const selVec = [0, 0, 0, 0, 0, 0, 0, 0, 0];
 function resize() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = Math.round(innerWidth * dpr); canvas.height = Math.round(innerHeight * dpr);
@@ -553,7 +567,8 @@ function frame(now) {
   const v = VIEWS[state.view];
   const ex = EXERCISES[state.ex];
   const gT = ex ? 1 : 0, sT = state.sel ? 1 : 0;
-  let anim = Math.abs(gT - glowK) > 0.002 || Math.abs(sT - selK) > 0.002 || glowK > 0.002;
+  if (state.sel) selShown = state.sel;
+  let anim = Math.abs(gT - glowK) > 0.002 || Math.abs(sT - selK) > 0.002 || glowK > 0.002 || selK > 0.002;
   glowK += (gT - glowK) * Math.min(1, dt * 5);
   selK += (sT - selK) * Math.min(1, dt * 8);
   const k = Math.min(1, dt * 10);
@@ -585,17 +600,17 @@ function frame(now) {
     const gn = gains();
     gl.uniform1f(U.uGain, gn.base);
     gl.uniform3f(U.uGainA, ...v3(gn.per, 0)); gl.uniform3f(U.uGainB, ...v3(gn.per, 3)); gl.uniform3f(U.uGainC, ...v3(gn.per, 6));
-    // Leuchten: pulsiert leicht. Beim Bankdrücken in der Bank-Ansicht zeigt das Original-Bild von Gemini das Leuchten.
+    // Leuchten je Übung und für den angetippten Muskel (gleiches Rot), pulsiert leicht. Beim Bankdrücken in der
+    // Bank-Ansicht zeigt das Original-Bild von Gemini das Leuchten der Übung.
     const pulse = 0.82 + 0.18 * Math.sin(now / 1000 * 2.6);
-    const gw = GROUPS.map(g => (ex && ex.w[g] || 0) * glowK * pulse);
+    const gw = GROUPS.map(g => (ex && ex.w[g] || 0) * glowK);
     let origK = 0;
     if (v.orig && state.ex === 'bench') { origK = glowK * (0.86 + 0.14 * Math.sin(now / 1000 * 2.6)); for (const g of ['Brust', 'Trizeps', 'Schultern']) gw[GROUPS.indexOf(g)] = 0; }
+    if (selShown) { const i = GROUPS.indexOf(selShown); gw[i] = Math.max(gw[i], selK); }
+    for (let i = 0; i < gw.length; i++) gw[i] *= pulse;
     gl.uniform3f(U.uGlowA, ...v3(gw, 0)); gl.uniform3f(U.uGlowB, ...v3(gw, 3)); gl.uniform3f(U.uGlowC, ...v3(gw, 6));
     gl.uniform1f(U.uOrigK, origK);
     gl.uniform1f(U.uHalo, 0.75);
-    selVec.fill(0); if (state.sel) selVec[GROUPS.indexOf(state.sel)] = 1;
-    gl.uniform3f(U.uSelA, ...v3(selVec, 0)); gl.uniform3f(U.uSelB, ...v3(selVec, 3)); gl.uniform3f(U.uSelC, ...v3(selVec, 6));
-    gl.uniform1f(U.uSelK, selK);
     gl.uniform3f(U.uBg, ...BG);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }

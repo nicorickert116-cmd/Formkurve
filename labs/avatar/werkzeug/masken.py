@@ -1,5 +1,6 @@
 """Erzeugt aus den Gemini-Bildern (front.jpg, bench.jpg, back.webp, side.webp, q34.webp) die Dateien für das Avatar-Labor:
-   *_m0..m2.png  Muskelgruppen (je 3 Kanäle, Reihenfolge wie GROUPS), halbe Auflösung
+   *_m0..m2.png  Muskelgruppen (je 3 Kanäle, Reihenfolge wie GROUPS), halbe Auflösung; Po und auf der Bank die
+                 Oberschenkel reichen unter die Shorts (dort leuchten sie durch den Stoff)
    *_m3.png      R = Haut, G = Körper (Haut + Shorts), B = Leuchten im Original (nur Bank)
    *_wm.png      Verformungsmasken im Raster 250 x 140 (drei Kacheln mit je drei Gruppen), ganze Muskelform auch unter den Shorts
    *_blur.jpg    unscharfe Fassung für die Muskeldefinition
@@ -50,7 +51,7 @@ def clean(m, thr=0.35):
     b = nd.binary_opening(nd.binary_fill_holes(b), structure=np.ones((3, 3)))
     return nd.gaussian_filter(b.astype(np.float32), 1.2)
 
-def build(view, img, groups, body, glow=None, cloth=None, exclude=None, rim=None, warp_extra=None):
+def build(view, img, groups, body, glow=None, cloth=None, exclude=None, rim=None, warp_extra=None, under=()):
     skin = skin_of(img)
     if rim is not None: skin = np.maximum(skin, rim)            # helles Randlicht am Körperrand zählt zur Haut
     if cloth is not None: skin = skin * (1 - cloth)          # Shorts sind nie Haut (dunkle Nähte wirken sonst warm)
@@ -78,6 +79,8 @@ def build(view, img, groups, body, glow=None, cloth=None, exclude=None, rim=None
     save_rgb([np.concatenate([WM[3 * t + c] for t in range(3)], 1) for c in range(3)], f'{OUT}/{view}_wm.png')   # Kachel t: Gruppen 3t..3t+2
     if exclude is not None: clip = clip * (1 - exclude)[None]   # z. B. Hände und Unterarme vor dem Körper
     G = G * clip
+    # Gruppen in "under" leuchten auch durch die Shorts (Form wie in der Verformungsmaske), z. B. die Oberschenkel
+    for n in under: gi = GROUPS.index(n); G[gi] = np.maximum(G[gi], np.clip(warp_extra[n], 0, 1) * np.clip(body - skin, 0, 1))
     # Splitter entfernen (z. B. ein Rest Shorts neben der Hand): kleine, abgetrennte Stücke einer Gruppe fallen weg
     for gi in range(len(G)):
         lab, n = nd.label(G[gi] > 0.3)
@@ -175,7 +178,7 @@ gB = {
                         poly([(705, 708), (740, 700), (765, 703), (790, 725), (805, 760), (809, 808), (800, 860), (791, 895), (780, 940), (770, 975), (745, 978), (735, 940),
                               (722, 890), (712, 840), (706, 790), (703, 740)], F3)),
 }
-GB, skinBm = build('bench', off, gB, bodyB, glow=w, cloth=clothB, exclude=head,
+GB, skinBm = build('bench', off, gB, bodyB, glow=w, cloth=clothB, exclude=head, under=('Beine',),
                    warp_extra={'Beine': np.maximum(poly([(609, 514), (700, 495), (760, 500), (745, 560), (640, 598)], 6),
                                                    poly([(745, 550), (800, 505), (950, 480), (955, 560), (870, 620), (752, 612)], 6))})
 Image.fromarray(off.astype(np.uint8)).save(f'{OUT}/bench_off.jpg', quality=90)
