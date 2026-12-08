@@ -1,27 +1,31 @@
 """Baut aus Nicos Gemini-Drehvideo (werkzeug/quelle/drehung.mp4) die 360°-Ansicht des Avatar-Labors.
-   turn_base_0..11.webp 96 Bilder (je 8 nebeneinander, 384 x 720), Schritt 3,75°, Bild 0 = vorne
-   turn_blur.jpg        unscharfe Fassung (96 x 180 je Bild, Raster 8 x 12)
+   turn_base_0..11.webp 96 Bilder (je 8 nebeneinander, 384 x 720), Schritt 3,75°, Bild 0 = genau vorne
+   turn_blur.jpg        unscharfe Fassung nur aus Haut (96 x 180 je Bild, Raster 8 x 12), Grundlage der Muskeldefinition
    turn_m0..m3.png      Masken wie bei den Einzelbildern (128 x 240 je Bild, Raster 8 x 12)
    turn_wm.png          Verformungsmasken (je Bild 4 Kacheln 80 x 150 nebeneinander: 9 Gruppen, dann geschützte Haut)
    turn_flow.png        Bewegung zum nächsten Bild für das flüssige Drehen (je Bild 2 x 96 x 180, Raster 8 x 12)
    turn_plate.jpg       ruhender Studiohintergrund in ganzer Videobreite (1280 x 720), liegt hinter dem Ausschnitt
-Ablauf: Winkel je Videobild bestimmen, Farbdrift des Videos ausgleichen, die Lücke vorne (Video endet etwa 40° vor dem Startbild) mit Zwischenbildern
-aus Passpunkten füllen, Muskelmasken der Einzelansichten (masken.py) auf Schlüsselbilder legen und über den
-optischen Fluss auf alle Bilder übertragen.
-Vorher masken.py laufen lassen (die Masken der Ansichten schräg, Seite und hinten sind die Vorlage).
+Ablauf: Die zweite Hälfte des Videos (Videobild 143 hinten bis 240 fast vorne, 180° bis 350°) ist die eine Hälfte der
+Drehung, ihr Spiegelbild die andere (Gemini dreht die Figur symmetrisch, Licht und Körper passen gespiegelt aufeinander).
+Nur vorne bleibt eine Lücke von knapp 20° zwischen Videobild 240 und seinem Spiegelbild; sie wird mit Passpunkten
+überbrückt. Die Muskelgruppen sind auf Schlüsselbildern des Videos von Hand eingezeichnet (drehmasken.py) und
+werden über den Fluss auf die Bilder dazwischen übertragen; die Shorts kommen aus der Farbe.
 Aufruf: python3 drehen.py <assets-Ordner> [--vorschau]   (benötigt numpy, scipy, pillow, opencv-python-headless, ffmpeg)"""
 import os, subprocess, sys, tempfile, warnings
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 from scipy import ndimage as nd
 from scipy.interpolate import RBFInterpolator
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from drehmasken import KEY
 
 ASSETS = sys.argv[1]
 VORSCHAU = '--vorschau' in sys.argv
 VIDEO = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'quelle', 'drehung.mp4')
 N = 96                         # Bilder für 360°
-X0, X1 = 448, 832              # Ausschnitt um die Drehachse (x = 639,5 = Bildmitte)
+X0, X1 = 448, 832              # Ausschnitt um die Drehachse (x = 639,5 = Bildmitte, im Ausschnitt 191,5)
 H, W = 720, 384
 DW, DH = 80, 150               # Raster der Verformung
 COLS = 8
@@ -33,6 +37,7 @@ tmp = tempfile.mkdtemp()
 subprocess.run(['ffmpeg', '-v', 'error', '-i', VIDEO, f'{tmp}/%03d.png'], check=True)
 FR = np.stack([cv2.imread(f'{tmp}/{i:03d}.png')[:, X0:X1] for i in range(1, 241)])   # BGR, Index 0 = Videobild 1
 NF = len(FR)
+S0 = 142                       # Videobild 143: genau hinten; ab hier bis zum Ende wird verwendet
 
 # ------------------------------------------------------------------ Winkel je Videobild
 # Spiegelpaare (Bild i gespiegelt ≈ Bild j, also θi + θj = 360°), gefunden über Silhouettenvergleich; Rücken genau
@@ -51,7 +56,8 @@ for k in range(1, len(KN) - 1):
     r = np.zeros(len(KN)); r[k - 1:k + 2] = [1, -2, 1]; rows.append(r * 3 / (KN[1] - KN[0]) * 10); rhs.append(0)
 kv = np.linalg.lstsq(np.array(rows), np.array(rhs), rcond=None)[0]
 TH = np.array([_basis(i) @ kv for i in range(1, NF + 1)])        # Winkel je Videobild, steigt von ~29° bis ~350°
-print('Winkel: Start %.1f°, Ende %.1f°, Lücke %.1f°' % (TH[0], TH[-1], 360 + TH[0] - TH[-1]))
+TE = TH[-1]
+print('Winkel: Videobild 143 %.1f°, Ende %.1f°, Lücke vorne %.1f°' % (TH[S0], TE, 2 * (360 - TE)))
 
 # ------------------------------------------------------------------ Hilfen
 def gray(a): return cv2.cvtColor(np.clip(a, 0, 255).astype(np.uint8), cv2.COLOR_BGR2GRAY)
@@ -60,19 +66,11 @@ def dis(a, b, fs=1, s=4, patch=12):
     d.setVariationalRefinementIterations(10); d.setVariationalRefinementAlpha(40)
     F = d.calc(gray(a), gray(b), None)
     return np.stack([cv2.GaussianBlur(F[..., c], (0, 0), s) for c in range(2)], -1) if s else F
-def lnorm(a, s=6):
-    """Bild ohne Helligkeitsverlauf (lokaler Kontrast): Abgleich unabhängig von der Lichtrichtung."""
-    g = gray(a).astype(np.float32); d = g - cv2.GaussianBlur(g, (0, 0), s); sd = np.sqrt(cv2.GaussianBlur(d * d, (0, 0), s)) + 4
-    return np.clip(128 + 40 * d / sd, 0, 255).astype(np.uint8)
-def dis_n(a, b, fs=1, s=4):
-    d = cv2.DISOpticalFlow.create(2); d.setFinestScale(fs); d.setPatchSize(12); d.setPatchStride(4)
-    d.setVariationalRefinementIterations(10); d.setVariationalRefinementAlpha(40)
-    F = d.calc(lnorm(a), lnorm(b), None)
-    return np.stack([cv2.GaussianBlur(F[..., c], (0, 0), s) for c in range(2)], -1)
 def remap(I, off, border=cv2.BORDER_REPLICATE):
     off = off.astype(np.float32, copy=False)
     return cv2.remap(I, xx + off[..., 0], yy + off[..., 1], cv2.INTER_LINEAR, borderMode=border)
 def remap_stack(M, off): return np.stack([remap(m, off, cv2.BORDER_CONSTANT) for m in M])
+def mir(a): return np.ascontiguousarray(a[..., ::-1, :] if a.ndim == 3 and a.shape[-1] == 3 else a[..., ::-1])
 def skin_warm(f):
     f = cv2.GaussianBlur(f.astype(np.float32), (0, 0), 1)
     return ((f[..., 2] - f[..., 0]) > 8) & (f[..., 2] > 30)
@@ -101,140 +99,21 @@ def figure(f, P, thr=5.5):
     return m
 PLATE = _plate(np.stack([nd.binary_dilation(skin_warm(f), iterations=30) for f in FR]))
 PLATE = _plate(np.stack([nd.binary_dilation(figure(f, PLATE), iterations=6) for f in FR]))
+PLATE_M = mir(PLATE)
 # Hintergrund in ganzer Videobreite (außerhalb des Ausschnitts ist nie Körper): liegt im Viewer hinter den Bildern
 _full = np.stack([cv2.imread(f'{tmp}/{i:03d}.png') for i in range(1, NF + 1, 4)])
 PLATE_FULL = np.median(_full, 0).astype(np.float32); del _full
 PLATE_FULL[:, X0:X1] = PLATE
 
-# ------------------------------------------------------------------ Farbdrift
-# Gemini lässt die Figur im Lauf des Videos heller und blasser werden (Anfang und Ende stehen beide fast vorne,
-# unterscheiden sich aber deutlich). Ausgleich als gleichmäßiger Verlauf über das Video: Anfang und Ende treffen sich
-# in der Mitte, jedes Bild ändert sich um höchstens die Hälfte.
-def _skin_med(f): return np.array([np.median(f[..., c][skin_warm(f)]) for c in range(3)], np.float32)
-DRIFT = np.mean([_skin_med(f) for f in FR[-5:]], 0) / np.mean([_skin_med(f) for f in FR[:5]], 0)
-FIG = [cv2.GaussianBlur(figure(f, PLATE).astype(np.float32), (0, 0), 1.5) for f in FR]
-for s in range(NF):
-    g = DRIFT ** (0.5 - s / (NF - 1)); a = FIG[s][..., None]
-    FR[s] = np.clip(FR[s].astype(np.float32) * (1 + (g - 1) * a) + 0.5, 0, 255).astype(np.uint8)
-print('Farbdrift (B, G, R):', np.round(DRIFT, 3))
-
-# ------------------------------------------------------------------ Lücke vorne: Zwischenbilder aus Passpunkten
-# Videobild 240 (≈350°) und Videobild 1 (≈29°), Punkte (x, y) im Ausschnitt: Kopf, Hals, Schultern, Arme, Hände,
-# Rumpf, Nabel, Bund, Knie, Waden, Knöchel, Zehen. Dünne Platten-Splines verformen beide Bilder in die Zwischenform,
-# ein geglätteter optischer Fluss gleicht den Rest an.
-LM = [((190, 35), (188.5, 34)), ((161.5, 70), (155, 70)), ((220, 70), (221, 70)), ((169, 117.5), (173.5, 115)), ((214, 110), (218.5, 120)),
-      ((120, 147.5), (161, 147.5)), ((99, 180), (133.5, 180)), ((255, 151), (256, 137.5)), ((271, 185), (276, 185)),
-      ((78, 250), (112.8, 250)), ((112, 250), (138.8, 250)), ((260, 250), (254.8, 250)), ((293, 250), (295.6, 250)),
-      ((62, 340), (74.8, 340)), ((82, 340), (96.8, 340)), ((76, 406), (68.8, 394)), ((300, 340), (268.8, 340)), ((320, 340), (294.8, 340)), ((314, 400), (268.8, 396)),
-      ((142.5, 280), (143.5, 280)), ((250, 280), (243.5, 280)), ((201, 287.5), (161, 287.5)), ((140, 311), (143.5, 312.5)), ((200, 315), (188.5, 316)), ((245, 311), (246, 307.5)),
-      ((135, 370), (136, 370)), ((92, 376), (88.8, 384)), ((304, 374), (248, 368)), ((94, 200), (132.8, 200)), ((134, 200), (142.8, 200)), ((67, 300), (92.8, 300)),
-      ((96, 300), (122.8, 300)), ((272, 200), (282.8, 200)), ((280, 300), (266.8, 300)), ((316, 300), (296.8, 300)), ((138, 300), (140.8, 300)), ((250, 330), (246.8, 330)),
-      ((130, 470), (133.5, 470)), ((177.5, 470), (186, 470)), ((205, 470), (193.5, 470)), ((252.5, 470), (246, 470)),
-      ((119, 540), (151, 540)), ((165, 540), (186, 540)), ((211, 540), (221, 540)), ((245, 540), (263.5, 540)),
-      ((127.5, 630), (156, 630)), ((150, 630), (183.5, 630)), ((217.5, 630), (226, 630)), ((240, 630), (248.5, 630)),
-      ((145, 679), (111, 665)), ((265, 667.5), (193.5, 680))]
-LA = np.array([a for a, b in LM], np.float64); LB = np.array([b for a, b in LM], np.float64)
-FIX = np.array([(x, y) for x in (0, 40, 344, 383) for y in range(0, 721, 60)] + [(x, y) for x in range(0, 384, 48) for y in (0, 719)], np.float64)
-GRID = np.stack([xx.ravel(), yy.ravel()], 1).astype(np.float64)
-def tps(src, dst):
-    S = np.vstack([src, FIX]); D = np.vstack([dst, FIX])
-    return RBFInterpolator(S, D - S, kernel='thin_plate_spline', smoothing=1.0)(GRID).reshape(H, W, 2).astype(np.float32)
-def gap_maps(t):
-    """Abbildungen für das Zwischenbild bei t (0 = Bild 240, 1 = Bild 1): je Bild eine Verschiebung zum Abtasten."""
-    Pt = (1 - t) * LA + t * LB
-    oa, ob = tps(Pt, LA), tps(Pt, LB)
-    A, B = remap(FR[-1], oa), remap(FR[0], ob)
-    rab, rba = dis(A, B), dis(B, A)
-    # Gesamtabbildung: erst Restfluss, dann Spline (x -> x + r(x) -> + o(x + r(x)))
-    ra, rb = t * rba, (1 - t) * rab
-    return ra + remap(oa, ra), rb + remap(ob, rb)
-
-def gap_frame(t):
-    """Zwischenbild der Lücke: ein Nachbarbild allein in die Zwischenform verformen und vor den ruhenden Hintergrund
-    setzen. Überblenden beider Bilder ergäbe doppelte, halbdurchsichtige Arme und Kanten; den Wechsel glättet beim
-    Drehen die Überblendung entlang der Bewegung im Viewer. Bild 240 trägt weiter als Bild 1 (dessen Hüfte verzieht
-    sich bei großer Verformung), deshalb wird erst bei t = 0,72 gewechselt."""
-    ma, mb = gap_maps(t)
-    tw = 1.0 if t >= 0.72 else 0.0
-    src, fg, m = (FR[0], FIG[0], mb) if tw else (FR[-1], FIG[-1], ma)
-    fig = remap(src, m).astype(np.float32)
-    sil = cv2.GaussianBlur((remap(fg, m, cv2.BORDER_CONSTANT) > 0.5).astype(np.float32), (0, 0), 0.8)[..., None]
-    img = np.clip(PLATE * (1 - sil) + fig * sil + 0.5, 0, 255).astype(np.uint8)
-    return img, ma, mb, tw
-
-# ------------------------------------------------------------------ Bildfolge festlegen
-PHI = (TH[-1] + np.arange(N) * 360 / N)                       # Bild 0 = Videoende (vorne)
-SPAN = 360 + TH[0] - TH[-1]
-SEQ = []                                                       # je Bild: ('real', Videoindex) oder ('gap', t)
-for p in PHI:
-    a = p - TH[-1]
-    if 0 < a < SPAN:
-        t = a / SPAN
-        SEQ.append(('real', 0) if t > 0.95 else ('gap', t))
-    else:
-        q = p % 360; SEQ.append(('real', int(np.argmin(np.abs(TH - q)))))
-print('Folge:', ' '.join(f'{s[1]+1}' if s[0] == 'real' else f'g{s[1]:.2f}' for s in SEQ))
-
-# ------------------------------------------------------------------ Masken der Einzelansichten als Schlüsselbilder
+# ------------------------------------------------------------------ Gruppen der Schlüsselbilder
 GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po & Beinbeuger', 'Waden', 'Rumpf']
 PO, BEINE = GROUPS.index('Po & Beinbeuger'), GROUPS.index('Beine')
-def still_img(name, mir):
-    im = cv2.resize(cv2.imread(f'{ASSETS}/{name}'), (1280, 720), interpolation=cv2.INTER_AREA)
-    return np.ascontiguousarray((im[:, ::-1] if mir else im)[:, X0:X1])
-def still_masks(view, mir):
-    """22 Kanäle: 9 Gruppen, Haut, Körper, Sonstige Haut (Kopf, Hände, Füße), 9 Verformungsmasken; alle im Ausschnitt."""
-    ch = []
-    for k in range(4):
-        m = cv2.imread(f'{ASSETS}/{view}_m{k}.png')[..., ::-1].astype(np.float32) / 255
-        ch += [m[..., c] for c in range(3)]
-    G = ch[:9]; skin, body = ch[9], ch[10]
-    big = lambda a: cv2.resize(a, (1280, 720), interpolation=cv2.INTER_LINEAR)
-    G = [big(g) for g in G]; skin = big(skin); body = big(body)
-    other = np.clip(skin - sum(G[g] for g in range(9) if g != PO) - G[PO] * skin, 0, 1)
-    wm = cv2.imread(f'{ASSETS}/{view}_wm.png')[..., ::-1].astype(np.float32) / 255
-    WMs = [big(wm[:, t * 250:(t + 1) * 250, c]) for t in range(3) for c in range(3)]
-    out = np.stack(G + [skin, body, other] + WMs)
-    if mir: out = out[:, :, ::-1]
-    return np.ascontiguousarray(out[:, :, X0:X1])
-NCH = 22
-KEYS = {}                                                     # Videoindex -> Masken
-for idx, view, name, mir in [(1, 'q34', 'q34.webp', False), (67, 'side', 'side.webp', False), (143, 'back', 'back.webp', False),
-                             (198, 'side', 'side.webp', True), (223, 'q34', 'q34.webp', True)]:
-    S = still_img(name, mir); M = still_masks(view, mir)
-    KEYS[idx] = remap_stack(M, dis_n(FR[idx], S))
-KI = sorted(KEYS)
-STRONG = {1, 67, 143}                                        # direkt aufgelegt (nicht gespiegelt)
-
-# Fluss zwischen aufeinanderfolgenden Videobildern
-print('Fluss zwischen Videobildern …')
-FWD = [dis(FR[k], FR[k + 1], fs=1, s=2, patch=8).astype(np.float16) for k in range(NF - 1)]    # Bild k -> k+1
-BWD = [dis(FR[k + 1], FR[k], fs=1, s=2, patch=8).astype(np.float16) for k in range(NF - 1)]    # Bild k+1 -> k
-def carry(s, k):
-    """Masken des Schlüsselbilds k auf Videobild s übertragen (Abbildungen verketten, einmal abtasten)."""
-    p = np.zeros((H, W, 2), np.float32)
-    if k < s:
-        for j in range(s - 1, k - 1, -1): p = p + remap(BWD[j].astype(np.float32), p)
-    else:
-        for j in range(s, k): p = p + remap(FWD[j].astype(np.float32), p)
-    return remap_stack(KEYS[k], p)
-_PM = {}
-def prop_masks(s):
-    if s not in (0, NF - 1): return _prop(s)
-    if s not in _PM: _PM[s] = _prop(s)          # Enden der Lücke werden mehrfach gebraucht
-    return _PM[s]
-def _prop(s):
-    if s in KEYS: return KEYS[s]
-    lo = [k for k in KI if k < s]; hi = [k for k in KI if k > s]
-    if not lo: return carry(s, hi[0])
-    if not hi: return carry(s, lo[-1])
-    a, b = lo[-1], hi[0]; w = (TH[s] - TH[a]) / (TH[b] - TH[a])
-    # Zwischen zwei direkt aufgelegten Ansichten mischen. Gespiegelte Schlüsselbilder passen weniger genau (Gemini dreht
-    # nicht exakt symmetrisch): dort gilt das nähere Schlüsselbild allein, sonst entstehen Mischformen.
-    if a in STRONG and b in STRONG or a not in STRONG and b not in STRONG:
-        return (1 - w) * carry(s, a) + w * carry(s, b)
-    return carry(s, a if (w < 0.85 if a in STRONG else w < 0.15) else b)
-
-# ------------------------------------------------------------------ Masken eines Bildes fertig machen
+CH = GROUPS + ['shorts', 'frei', 'sonst', 'körper']          # übertragene Kanäle
+SH, FREI, SONST, KOERPER = 9, 10, 11, 12
+def raster(polys):
+    img = Image.new('L', (W * 4, H * 4), 0); d = ImageDraw.Draw(img)
+    for p in polys: d.polygon([(x * 4 + 2, y * 4 + 2) for x, y in p], fill=255)
+    return np.asarray(img.resize((W, H), Image.BOX), np.float32) / 255
 def cloth_cand(img):
     """Mögliche Shorts: dunkel, nicht hautwarm und nicht wie der Hintergrund. Der Hintergrund ist dunkles Petrol (Grün
     und Blau deutlich über Rot, Helligkeit wie im ruhenden Hintergrund), die Shorts sind neutral schwarz bis grau."""
@@ -242,16 +121,41 @@ def cloth_cand(img):
     lum = f.mean(-1); teal = (f[..., 1] + f[..., 0]) / 2 - f[..., 2]
     bg = (teal > 7.5) & (np.abs(lum - PLATE.mean(-1)) < 6)
     return (lum < 60) & ~skin_warm(img) & ~bg
-def finish(img, M):
-    shorts_p = np.clip(M[10] - M[9], 0, 1) > 0.45
-    # Die schwarzen Shorts heben sich kaum vom dunklen Hintergrund ab: Farbe entscheidet, nahe der übertragenen Form.
-    # Wo in der Vorlage die Hand vor den Shorts lag, fehlt diese Form; dort zählt der Bereich der Hand mit.
-    ys = np.nonzero(shorts_p)[0]
-    band = (yy >= np.percentile(ys, 2)) & (yy <= np.percentile(ys, 98)) if len(ys) else np.zeros((H, W), bool)
-    near = nd.binary_dilation(shorts_p | ((M[11] > 0.3) & band), iterations=10)
+def key_masks(i):
+    M = np.zeros((len(CH), H, W), np.float32)
+    for name, polys in KEY[i + 1].items(): M[CH.index(name)] = raster(polys)
+    body = nd.binary_closing(figure(FR[i], PLATE) | (cloth_cand(FR[i]) & (M[SH] > 0.5)), np.ones((5, 5)))
+    M[SONST] = (body & (M[:9].sum(0) < 0.5)).astype(np.float32)
+    M[KOERPER] = body.astype(np.float32)
+    return M
+KEYS = {k - 1: key_masks(k - 1) for k in KEY}                 # Videoindex -> Kanäle
+KI = sorted(KEYS)
+assert KI[0] == S0 and KI[-1] == NF - 1
+
+# ------------------------------------------------------------------ Übertragen zwischen den Schlüsselbildern
+print('Fluss zwischen Videobildern …')
+FWD = [dis(FR[k], FR[k + 1], s=2, patch=8).astype(np.float16) for k in range(S0, NF - 1)]   # Bild k -> k+1
+BWD = [dis(FR[k + 1], FR[k], s=2, patch=8).astype(np.float16) for k in range(S0, NF - 1)]   # Bild k+1 -> k
+def carry(s, k):
+    """Kanäle des Schlüsselbilds k auf Videobild s übertragen (Abbildungen verketten, einmal abtasten)."""
+    p = np.zeros((H, W, 2), np.float32)
+    if k < s:
+        for j in range(s - 1, k - 1, -1): p = p + remap(BWD[j - S0].astype(np.float32), p)
+    else:
+        for j in range(s, k): p = p + remap(FWD[j - S0].astype(np.float32), p)
+    return remap_stack(KEYS[k], p)
+def chans(s):
+    if s in KEYS: return KEYS[s]
+    a = max(k for k in KI if k < s); b = min(k for k in KI if k > s); w = (TH[s] - TH[a]) / (TH[b] - TH[a])
+    return (1 - w) * carry(s, a) + w * carry(s, b)
+
+# ------------------------------------------------------------------ Masken eines Bildes fertig machen
+def finish(img, C):
+    # Shorts aus der Farbe, nahe der übertragenen Form (die Hände davor sind hautwarm und fallen heraus)
+    near = nd.binary_dilation(C[SH] > 0.5, iterations=12) & (yy > 280) & (yy < 460)
     cc = nd.binary_opening(cloth_cand(img) & near, np.ones((3, 3)))
     body = nd.binary_closing(figure(img, PLATE) | cc, np.ones((5, 5)))
-    body = (body | (nd.binary_fill_holes(body) & (M[10] - M[9] > 0.4))) & nd.binary_dilation(M[10] > 0.3, iterations=12)
+    body = (body | (nd.binary_fill_holes(body) & (C[KOERPER] > 0.5))) & nd.binary_dilation(C[KOERPER] > 0.3, iterations=12)
     shorts = nd.binary_closing(body & cc, np.ones((5, 5))) & body & ~skin_warm(img)
     holes = nd.binary_fill_holes(shorts) & ~shorts & ~skin_warm(img)      # kleine Lücken im Stoff schließen
     lb, n = nd.label(holes)
@@ -259,55 +163,113 @@ def finish(img, M):
     lb, n = nd.label(shorts)                                   # dunkle Splitter neben den Händen gehören nicht dazu
     if n > 1: shorts = np.isin(lb, 1 + np.nonzero(nd.sum(shorts, lb, range(1, n + 1)) >= 600)[0])
     skin = body & ~shorts
-    # Klassen auf der Haut: 9 Gruppen + sonstige Haut; Lücken (neu sichtbar gewordene Stellen) vom nächsten Nachbarn
-    C = np.concatenate([M[:9], M[11:12]])
-    C[PO] = C[PO] * M[9]
-    tot = C.sum(0); known = tot > 0.15
+    # Haut: 9 Gruppen + sonstige Haut (Kopf, Hals, Unterarme, Hände, Knie, Füße). Unterarm und Hand ('frei') liegen vor
+    # den Muskeln dahinter. Neu sichtbare Stellen am Rand erben die nächste bekannte Klasse.
+    L = np.concatenate([C[:9], np.maximum(C[SONST], C[FREI])[None]])
+    L = np.stack([cv2.GaussianBlur(l, (0, 0), 1.2) for l in L])
+    known = L.sum(0) > 0.2
     idx = nd.distance_transform_edt(~known, return_distances=False, return_indices=True)
-    lab = np.argmax(C, 0)[idx[0], idx[1]]
-    # Unter den Shorts: jede Spalte erbt die Gruppe der Haut direkt unter dem Hosenbein (vorne Beine, hinten Po &
-    # Beinbeuger), Lücken vom nächsten Nachbarn. So leuchten die Oberschenkel durch den Stoff. Die Beine reichen nicht bis
-    # zum Bund (dort sitzt das Becken), der Po schon.
-    under = np.full((H, W), -1, np.int16); carry = np.full(W, -1, np.int16)
-    for y in range(H - 1, -1, -1):
-        carry = np.where(skin[y], np.where((lab[y] == BEINE) | (lab[y] == PO), lab[y], -1), np.where(shorts[y], carry, -1)).astype(np.int16)
-        under[y] = np.where(shorts[y], carry, -1)
-    if (under >= 0).any():
-        i2 = nd.distance_transform_edt(under < 0, return_distances=False, return_indices=True)
-        under = np.where(shorts, under[i2[0], i2[1]], -1)
-    ys = np.nonzero(shorts)[0]
-    y0, y1 = (np.percentile(ys, 2), np.percentile(ys, 98)) if len(ys) else (0, 1)
-    hip = y0 + 0.18 * (y1 - y0)                                  # darüber nichts, bis 0,42 weich auslaufend
-    fade = np.clip((yy - hip) / (0.24 * (y1 - y0) + 1), 0, 1); fade = fade * fade * (3 - 2 * fade)
-    po_sh = shorts & ((M[PO] > 0.5) | (under == PO))
-    G = np.zeros((9, H, W), np.float32)
+    lab = np.argmax(L, 0)[idx[0], idx[1]]
+    lab[C[FREI] > 0.5] = 9
+    # Hände vor den Shorts sind nie Oberschenkel oder Po
+    cols = shorts.any(0)
+    top = np.where(cols, shorts.argmax(0), H); bot = np.where(cols, H - 1 - shorts[::-1].argmax(0), -1)
+    inside = (yy > top[None, :]) & (yy < bot[None, :] - 4)
+    lab[skin & inside & ((lab == BEINE) | (lab == PO))] = 9
+    # Unter den Shorts: Oberschenkel und Po, wie eingezeichnet (leuchten durch den Stoff)
+    cb, cp = cv2.GaussianBlur(C[BEINE], (0, 0), 1.5), cv2.GaussianBlur(C[PO], (0, 0), 1.5)
+    under = np.where((cb >= cp) & (cb > 0.35), BEINE, np.where(cp > 0.35, PO, -1))
+    G = np.zeros((9, H, W), np.float32); RAW = []
     for g in range(9):
         m = (lab == g) & skin
-        if g == PO: m = m | po_sh
-        if g == BEINE: m = m | (shorts & (under == BEINE) & ~po_sh & (yy > hip))
+        if g in (BEINE, PO): m = m | (shorts & (under == g))
         m = nd.binary_opening(m, np.ones((3, 3)))
         lb, n = nd.label(m)
         if n > 1:
-            sz = nd.sum(m, lb, range(1, n + 1)); m = np.isin(lb, 1 + np.nonzero(sz >= 0.0006 * W * H)[0])
-        G[g] = cv2.GaussianBlur(m.astype(np.float32), (0, 0), 1.6)
-        if g == BEINE: G[g] = np.where(shorts, G[g] * fade, G[g])
+            sz = nd.sum(m, lb, range(1, n + 1)); m = np.isin(lb, 1 + np.nonzero(sz >= 0.0005 * W * H)[0])
+        RAW.append(m); G[g] = cv2.GaussianBlur(m.astype(np.float32), (0, 0), 1.2)
     sk = cv2.GaussianBlur(skin.astype(np.float32), (0, 0), 1.2); bd = cv2.GaussianBlur(body.astype(np.float32), (0, 0), 1.2)
     bodys = cv2.GaussianBlur(body.astype(np.float32), (0, 0), 2)
-    WM = [np.clip(M[12 + g], 0, 1) * bodys for g in range(9)]
+    WM = [cv2.GaussianBlur(m.astype(np.float32), (0, 0), 2) * bodys for m in RAW]
     # Geschützte Haut (Kopf, Hals, Hände, Füße): wird beim Wachsen der Muskeln nicht überdeckt
     WM.append(cv2.GaussianBlur(((lab == 9) & skin).astype(np.float32), (0, 0), 3))
     return G, sk, bd, WM
 
+def mir_masks(R):
+    G, sk, bd, WM = R
+    return mir(G), mir(sk), mir(bd), [mir(m) for m in WM]
+def on_plate(img, alpha, w=1.0):
+    """Bild mit gespiegeltem Hintergrund (Anteil w) auf den echten Hintergrund setzen; der Körper (alpha) bleibt."""
+    a = cv2.GaussianBlur(alpha.astype(np.float32), (0, 0), 2)[..., None]
+    return np.clip(img.astype(np.float32) + (1 - a) * w * (PLATE - PLATE_M) + 0.5, 0, 255).astype(np.uint8)
+
+# ------------------------------------------------------------------ Bildfolge: Bild k bei k · 3,75°, 0° = vorne
+SPAN = 2 * (360 - TE)                                          # Lücke vorne: Videobild 240 (TE) bis sein Spiegelbild (360 - TE)
+RS = np.arange(S0, NF)
+SEQ = []                                                       # je Bild: ('real', Videoindex), ('mir', Videoindex), ('gap', t)
+for k in range(N):
+    p = k * 360 / N
+    a = (p - TE) % 360
+    if 0 < a < SPAN: SEQ.append(('gap', a / SPAN))
+    elif p >= 180: SEQ.append(('real', int(RS[np.argmin(np.abs(TH[RS] - p))])))
+    else: SEQ.append(('mir', int(RS[np.argmin(np.abs(360 - TH[RS] - p))])))
+print('Folge:', ' '.join(f'{v + 1}' if s == 'real' else f'm{v + 1}' if s == 'mir' else f'g{v:.2f}' for s, v in SEQ))
+
+# Lücke vorne: Videobild 240 in die Zwischenform zum eigenen Spiegelbild verformen. Passpunkte sind Paare links/rechts
+# (Hals, Schultern, Arme, Hände, Taille, Bund, Knie, Waden, Knöchel, Füße) und Punkte auf der Mitte (Kopf, Brustbein,
+# Nabel, Schritt): Ein Punkt links im Bild 240 entspricht im Spiegelbild dem gespiegelten Punkt rechts. Dünne
+# Platten-Splines verformen, ein geglätteter Fluss gleicht den Rest an. Es wird nur ein Bild verformt (kein Überblenden,
+# also keine doppelten Kanten); die Bilder jenseits der Mitte sind die Spiegelbilder der Bilder davor.
+PAIRS_LR = [((161.5, 70), (220, 70)), ((169, 117.5), (214, 110)), ((120, 147.5), (255, 151)), ((99, 180), (271, 185)),
+            ((78, 250), (293, 250)), ((112, 250), (260, 250)), ((67, 300), (316, 300)), ((96, 300), (280, 300)),
+            ((62, 340), (320, 340)), ((82, 340), (300, 340)), ((76, 406), (314, 400)), ((92, 376), (304, 374)),
+            ((142.5, 280), (250, 280)), ((140, 311), (245, 311)), ((130, 470), (252.5, 470)), ((177.5, 470), (205, 470)),
+            ((119, 540), (245, 540)), ((165, 540), (211, 540)), ((127.5, 630), (240, 630)), ((150, 630), (217.5, 630)),
+            ((145, 679), (265, 667.5))]
+MIDLINE = [(190, 35), (200, 150), (201, 287.5), (200, 315), (191, 410)]
+mp = lambda p: (W - 1 - p[0], p[1])
+LA = np.array([a for a, b in PAIRS_LR] + [b for a, b in PAIRS_LR] + MIDLINE, np.float64)
+LB = np.array([mp(b) for a, b in PAIRS_LR] + [mp(a) for a, b in PAIRS_LR] + [mp(m) for m in MIDLINE], np.float64)
+FIX = np.array([(x, y) for x in (0, 30, 353, 383) for y in range(0, 721, 60)] + [(x, y) for x in range(0, 384, 48) for y in (0, 719)], np.float64)
+GRID = np.stack([xx.ravel(), yy.ravel()], 1).astype(np.float64)
+def tps(src, dst):
+    S = np.vstack([src, FIX]); D = np.vstack([dst, FIX])
+    return RBFInterpolator(S, D - S, kernel='thin_plate_spline', smoothing=1.0)(GRID).reshape(H, W, 2).astype(np.float32)
+GA = FR[NF - 1]; GB = mir(GA); CA = KEYS[NF - 1]
+_GAP = {}
+def gap_frame(t):
+    """Zwischenbild bei t (0 = Videobild 240, 1 = sein Spiegelbild), für t <= 0,5 aus Bild 240 verformt."""
+    if t > 0.5:
+        img, R = gap_frame(1 - t); R = mir_masks(R)
+        return on_plate(mir(img), R[2] > 0.5), R
+    key = round(t, 4)
+    if key not in _GAP:
+        Pt = (1 - t) * LA + t * LB
+        oa, ob = tps(Pt, LA), tps(Pt, LB)
+        Aw, Bw = remap(GA, oa), remap(GB, ob)
+        rba = dis(Bw, Aw, s=4)
+        ma = t * rba; ma = ma + remap(oa, ma)
+        C = remap_stack(CA, ma); R = finish(remap(GA, ma), C)
+        a = cv2.GaussianBlur(nd.binary_dilation(R[2] > 0.5, iterations=3).astype(np.float32), (0, 0), 1.5)[..., None]
+        img = np.clip(remap(GA, ma).astype(np.float32) * a + PLATE * (1 - a) + 0.5, 0, 255).astype(np.uint8)
+        _GAP[key] = (img, R)
+    return _GAP[key]
+
 # ------------------------------------------------------------------ Bilder und Masken erzeugen
 print('Bilder und Masken …')
+REAL = {}
+def real(s):
+    if s not in REAL: REAL[s] = finish(FR[s], chans(s))
+    return REAL[s]
 IMG, MSK = [], []
 for k, (kind, v) in enumerate(SEQ):
     if kind == 'real':
-        img = FR[v]; M = prop_masks(v)
+        img, R = FR[v], real(v)
+    elif kind == 'mir':
+        R = mir_masks(real(v)); img = on_plate(mir(FR[v]), R[2] > 0.5)
     else:
-        img, ma, mb, tw = gap_frame(v)
-        M = (1 - tw) * remap_stack(prop_masks(NF - 1), ma) + tw * remap_stack(prop_masks(0), mb)
-    IMG.append(img); MSK.append(finish(img, M))
+        img, R = gap_frame(v)
+    IMG.append(img); MSK.append(R)
     print(f'  {k + 1}/{N}', end='\r')
 print()
 
@@ -323,8 +285,14 @@ RGB = [im[..., ::-1] for im in IMG]
 for s in range(N // COLS):
     Image.fromarray(np.concatenate(RGB[s * COLS:(s + 1) * COLS], 1)).save(f'{ASSETS}/turn_base_{s}.webp', quality=86, method=6)
 Image.fromarray(np.clip(PLATE_FULL[..., ::-1] + 0.5, 0, 255).astype(np.uint8)).save(f'{ASSETS}/turn_plate.jpg', quality=92)
-blur = [cv2.resize(cv2.GaussianBlur(im.astype(np.float32), (0, 0), 6.5), (W // 4, H // 4), interpolation=cv2.INTER_AREA) for im in RGB]
-Image.fromarray(sheet([np.clip(b, 0, 255).astype(np.uint8) for b in blur])).save(f'{ASSETS}/turn_blur.jpg', quality=90)
+# Unscharfe Fassung nur aus der Haut gemittelt: am Körperrand und an den Shorts entsteht so kein Hell-Dunkel-Saum,
+# wenn der Viewer die Muskelzeichnung verstärkt
+def skin_blur(im, sk, s=6.5):
+    im = im.astype(np.float32); m = sk[..., None]
+    num = cv2.GaussianBlur(im * m, (0, 0), s); den = cv2.GaussianBlur(sk, (0, 0), s)[..., None]
+    return np.where(den > 0.03, num / np.maximum(den, 1e-4), cv2.GaussianBlur(im, (0, 0), s))
+blur = [cv2.resize(skin_blur(im, sk), (W // 4, H // 4), interpolation=cv2.INTER_AREA) for im, (_, sk, _, _) in zip(RGB, MSK)]
+Image.fromarray(sheet([np.clip(b + 0.5, 0, 255).astype(np.uint8) for b in blur])).save(f'{ASSETS}/turn_blur.jpg', quality=90)
 half = lambda a: cv2.resize(a, (W // 3, H // 3), interpolation=cv2.INTER_AREA)
 for k in range(3):
     save_png(sheet([u8(np.stack([half(G[3 * k + c]) for c in range(3)], -1)) for G, _, _, _ in MSK]), f'{ASSETS}/turn_m{k}.png')

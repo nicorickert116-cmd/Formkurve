@@ -94,8 +94,12 @@ def build(view, img, groups, body, glow=None, cloth=None, exclude=None, rim=None
     save_rgb([half(skin), half(body), half(glow) if glow is not None else half(np.zeros_like(skin))], f'{OUT}/{view}_m3.png')
     return G, skin
 
-def blur_img(img, path, sigma=7):
+def blur_img(img, path, sigma=7, skin=None):
     b = np.stack([nd.gaussian_filter(img[..., c], sigma) for c in range(3)], -1)
+    if skin is not None:                                    # nur aus Haut mitteln: kein Saum am Körperrand, wenn die Definition steigt
+        den = nd.gaussian_filter(skin.astype(np.float32), sigma)[..., None]
+        num = np.stack([nd.gaussian_filter(img[..., c] * skin, sigma) for c in range(3)], -1)
+        b = np.where(den > 0.03, num / np.maximum(den, 1e-4), b)
     Image.fromarray(np.clip(b, 0, 255).astype(np.uint8)).resize((W // 2, H // 2), Image.BILINEAR).save(path, quality=88)
 
 # ------------------------------------------------------------------ Stehend (Bild 1)
@@ -183,7 +187,7 @@ GB, skinBm = build('bench', off, gB, bodyB, glow=w, cloth=clothB, exclude=head, 
                                                    poly([(745, 550), (800, 505), (950, 480), (955, 560), (870, 620), (752, 612)], 6))})
 Image.fromarray(off.astype(np.uint8)).save(f'{OUT}/bench_off.jpg', quality=90)
 if not os.path.exists(f'{OUT}/bench.jpg') or not os.path.samefile(f'{SRC}/bench.jpg', f'{OUT}/bench.jpg'): shutil.copy(f'{SRC}/bench.jpg', f'{OUT}/bench.jpg')
-blur_img(off, f'{OUT}/bench_blur.jpg')
+blur_img(off, f'{OUT}/bench_blur.jpg', skin=skinBm)
 
 # ------------------------------------------------------------------ Rückansicht (Bild 3, 1344 x 756, WebP von Gemini)
 set_size(1344, 756)

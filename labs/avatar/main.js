@@ -14,16 +14,16 @@ const EXERCISES = {
   pullup: { name: 'Klimmzüge', w: { 'Rücken': 1, Bizeps: 0.6, Schultern: 0.3, Rumpf: 0.2 } },
 };
 const DEF = { muscle: 60, fat: 22, group: 50 };
-const ASSET_V = '6';
+const ASSET_V = '7';
 const BG = [5 / 255, 7 / 255, 6 / 255];
 
 /* Ansichten. w/h: Bildgröße, focus: Ausschnitt [x0, y0, x1, y1] in Bildpixeln, n: Bilder, dw/dh: Raster der Verformung.
-   turn: 96 Bilder im Abstand von 3,75°, Bild 0 = vorne. marks: Bildnummer zu den Knöpfen. wmT: Kacheln der Verformungsmasken
+   turn: 96 Bilder im Abstand von 3,75°, Bild 0 = genau vorne. marks: Bildnummer zu den Knöpfen. wmT: Kacheln der Verformungsmasken
    je Bild (die vierte enthält Kopf, Hals, Hände und Füße, die beim Wachsen der Muskeln nicht überdeckt werden). */
 const VIEWS = {
   turn: {
     n: 96, cols: 8, w: 384, h: 720, focus: [44, 22, 340, 712], dw: 80, dh: 150, wmT: 4,
-    marks: { stand: 0, q34: 12, side: 26, back: 50 },
+    marks: { stand: 0, q34: 10, side: 24, back: 48 },
     plate: [448, 0, 1280, 720],          // Studiohintergrund: Lage des Ausschnitts darin und Größe (ganze Videobreite)
   },
   bench: {
@@ -61,6 +61,8 @@ vec2 qa, qb;
 vec4 S(sampler2DArray t) { return mix(texture(t, vec3(qa, uLa)), texture(t, vec3(qb, uLb)), uT); }
 vec4 SL(sampler2DArray t, float l) { return mix(textureLod(t, vec3(qa, uLa), l), textureLod(t, vec3(qb, uLb), l), uT); }
 vec3 soft(sampler2DArray t) { return 0.5 * (SL(t, 3.5).rgb + SL(t, 5.0).rgb); }
+// Grundbild an einer versetzten Stelle (für die mittlere Bildschärfe)
+vec3 B2(vec2 o) { return mix(texture(uBase, vec3(qa + o, uLa)).rgb, texture(uBase, vec3(qb + o, uLb)).rgb, uT); }
 // Leuchtfarbe nach dem Vorbild des Gemini-Bankdrückbilds: Rot hochziehen (weich begrenzt), Grün/Blau leicht senken
 vec3 glowCol(vec3 c) {
   float r = 1.0 - pow(1.0 - clamp(c.r * 1.12 + 0.03, 0.0, 1.0), 1.5);
@@ -83,9 +85,17 @@ void main() {
   vec3 a = S(uM0).rgb, b = S(uM1).rgb, c = S(uM2).rgb;
   vec2 sk = S(uM3).rg;
   float skin = sk.r;
-  // Muskeldefinition: Feinzeichnung gegenüber der unscharfen Fassung verstärken oder glätten
-  float gain = uGain + dot(a, uGainA) + dot(b, uGainB) + dot(c, uGainC);
-  vec3 col = bl + (base - bl) * mix(1.0, gain, skin);
+  // Muskeldefinition in zwei Bändern: die Muskelrillen und -wölbungen (zwischen der unscharfen, nur aus Haut gemittelten
+  // Fassung und einer leicht weichgezeichneten) folgen dem Regler stark, die feine Hautzeichnung nur wenig
+  vec2 dd = 1.25 / uImg;
+  vec3 mid = 0.25 * (B2(dd) + B2(-dd) + B2(vec2(dd.x, -dd.y)) + B2(vec2(-dd.x, dd.y)));
+  // Nur auf den Muskelgruppen (Kopf, Hände, Füße bleiben wie im Video) und nicht am weichen Rand der Hautmaske, sonst
+  // entstünde neben dem Körper ein heller Saum. Verstärkt wird vor allem die Helligkeit, damit die Hautfarbe bleibt.
+  float mw = smoothstep(0.5, 0.95, skin) * clamp(dot(a + b + c, vec3(1.0)), 0.0, 1.0);
+  float D = mix(1.0, clamp(uGain + dot(a, uGainA) + dot(b, uGainB) + dot(c, uGainC), 0.05, 2.4), mw);
+  vec3 band = mid - bl, fine = base - mid;
+  band = mix(vec3(dot(band, vec3(0.3, 0.55, 0.15))), band, 0.4);
+  vec3 col = max(base + (D - 1.0) * band + (clamp(0.75 + 0.25 * D, 0.7, 1.2) - 1.0) * fine, 0.0);
   col += (texture(uOrig, vec3(qa, uLa)).rgb - base) * uOrigK;           // Original-Leuchten aus dem Gemini-Bild (nur Bank)
   float gw = clamp(dot(a, uGlowA) + dot(b, uGlowB) + dot(c, uGlowC), 0.0, 1.0) * skin;
   col = mix(col, glowCol(col), gw);
@@ -304,12 +314,16 @@ function updateWarp(v, k) {                // Verformung für Bild k, nur wenn s
   gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, k, v.dw, v.dh, 1, gl.RG, gl.FLOAT, d);
   v.dispVer[k] = bodyVer;
 }
-function relDef(m, f) { return clamp(1.25 - 1.6 * f, 0.05, 1.15) * (0.75 + 0.3 * m); }
+// Stärke der Muskelzeichnung (1 = wie im Video): Muskelmasse 0 fast glatt, 100 fast doppelt so tief; Körperfett
+// verwischt sie, wenig Fett schärft sie. Jede Gruppe lässt sich darüber hinaus um ±0,6 verstellen.
+function defLevel() {
+  const m = state.muscle, dm = m <= DEF.muscle ? 0.15 + 0.85 * m / DEF.muscle : 1 + 0.9 * (m - DEF.muscle) / (100 - DEF.muscle);
+  return dm * clamp(1 - 1.6 * (state.fat - DEF.fat) / 100, 0.25, 1.3);
+}
 function gains() {
-  const rel = relDef(state.muscle / 100, state.fat / 100) / relDef(DEF.muscle / 100, DEF.fat / 100);
-  const per = GROUPS.map(g => (state.groups[g] - DEF.group) / 100 * 0.25);
-  per[8] -= Math.max(0, fatAmount()) * 0.35;       // Bauch verliert mit Körperfett zuerst die Zeichnung
-  return { base: clamp(0.35 + 0.65 * rel, 0.3, 1.4), per };
+  const per = GROUPS.map(g => (state.groups[g] - DEF.group) / 50 * 0.6);
+  per[8] -= Math.max(0, fatAmount()) * 0.8;        // Bauch verliert mit Körperfett zuerst die Zeichnung
+  return { base: defLevel(), per };
 }
 function applyBody() { bodyVer++; dirty = true; }
 // Verformungsfelder der Drehbilder nach dem Laden nach und nach vorbereiten, damit das erste Drehen nicht ruckelt
