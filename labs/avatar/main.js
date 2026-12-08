@@ -12,89 +12,31 @@ const EXERCISES = {
   pullup: { name: 'Klimmzüge', w: { 'Rücken': 1, Bizeps: 0.6, Schultern: 0.3, Rumpf: 0.2 } },
 };
 const DEF = { muscle: 60, fat: 22, group: 50 };
-const ASSET_V = '3';
+const ASSET_V = '4';
 const DW = 250, DH = 140;            // Raster der Verformung
 const BG = [5 / 255, 7 / 255, 6 / 255];
 
-/* Ansichten. w/h: Bildgröße. warp: [Gruppe (-1 = Körperfett), x, y, Radius x, Radius y, Drehung in Grad, Stärke] in Bildpixeln */
+/* Ansichten. w/h: Bildgröße, focus: Ausschnitt [x0, y0, x1, y1] in Bildpixeln */
 const VIEWS = {
   stand: {
     base: 'front.jpg', blur: 'front_blur.jpg', masks: 'front', w: 2000, h: 1116,
     focus: [715, 35, 1295, 1105],
-    warp: [
-      [0, 952, 292, 58, 46, 0, 1], [0, 1048, 288, 58, 46, 0, 1],
-      [1, 908, 365, 26, 60, 0, 1], [1, 1088, 360, 26, 60, 0, 1], [1, 932, 226, 34, 16, 20, 0.8], [1, 1072, 220, 34, 16, -15, 0.8],
-      [2, 884, 292, 36, 48, 0, 1], [2, 1128, 282, 42, 48, 0, 1],
-      [3, 889, 360, 22, 36, 25, 1], [3, 1136, 362, 24, 38, -31, 1],
-      [4, 865, 366, 20, 36, 25, 1], [4, 1160, 356, 20, 38, -31, 1],
-      [5, 950, 690, 58, 92, 0, 1], [5, 1056, 690, 56, 92, -4, 1],
-      [7, 958, 865, 40, 64, 0, 1], [7, 1080, 870, 38, 64, -5, 1],
-      [8, 995, 415, 75, 62, 0, 0.35],
-      [-1, 988, 440, 100, 64, 0, 1], [-1, 912, 440, 30, 56, 0, 0.8], [-1, 1080, 438, 30, 56, 0, 0.8], [-1, 1000, 332, 95, 40, 0, 0.35],
-      [-1, 950, 690, 55, 80, 0, 0.45], [-1, 1056, 690, 55, 80, 0, 0.45], [-1, 880, 360, 30, 45, 25, 0.35], [-1, 1145, 355, 30, 45, -31, 0.35],
-    ],
   },
   q34: {
     base: 'q34.webp', blur: 'q34_blur.jpg', masks: 'q34', w: 1344, h: 756,
     focus: [500, 20, 850, 745],
-    warp: [
-      [0, 632, 200, 26, 30, 0, 1], [0, 690, 192, 38, 34, 0, 1],
-      [1, 616, 265, 8, 30, 0, 1], [1, 728, 260, 9, 35, 0, 1], [1, 632, 155, 20, 8, 0, 0.8], [1, 718, 143, 18, 8, 0, 0.8],
-      [2, 614, 195, 16, 30, 0, 1], [2, 752, 188, 24, 36, 0, 1],
-      [3, 600, 255, 9, 26, 20, 1], [3, 745, 258, 11, 28, -18, 1],
-      [4, 590, 252, 8, 24, 20, 1], [4, 762, 255, 10, 28, -18, 1],
-      [5, 640, 440, 30, 80, 0, 1], [5, 705, 440, 30, 80, -2, 1],
-      [7, 649, 590, 22, 50, -3, 1], [7, 714, 595, 24, 50, 0, 1],
-      [8, 668, 280, 50, 45, 0, 0.35],
-      [-1, 662, 300, 55, 40, 0, 1], [-1, 614, 290, 14, 30, 0, 0.8], [-1, 726, 290, 16, 30, 0, 0.8], [-1, 670, 215, 55, 30, 0, 0.35],
-      [-1, 640, 440, 30, 70, 0, 0.45], [-1, 705, 440, 30, 70, 0, 0.45], [-1, 596, 252, 14, 30, 20, 0.35], [-1, 752, 255, 16, 30, -18, 0.35],
-    ],
   },
   side: {
     base: 'side.webp', blur: 'side_blur.jpg', masks: 'side', w: 1344, h: 756,
     focus: [520, 20, 860, 745],
-    warp: [
-      [0, 650, 200, 24, 34, 0, 1],
-      [1, 722, 230, 14, 60, -5, 1], [1, 712, 160, 18, 22, 0, 0.8],
-      [2, 702, 180, 26, 28, 0, 1],
-      [3, 682, 242, 13, 30, 10, 1],
-      [4, 702, 240, 13, 30, 10, 1],
-      [5, 668, 455, 26, 80, 0, 1],
-      [6, 716, 370, 20, 34, 0, 1], [6, 700, 470, 18, 50, 0, 0.8],
-      [7, 698, 585, 22, 45, 0, 1],
-      [8, 648, 280, 22, 40, 0, 0.35],
-      [-1, 645, 290, 30, 38, 0, 1], [-1, 705, 300, 20, 30, 0, 0.6], [-1, 650, 215, 25, 25, 0, 0.35],
-      [-1, 685, 450, 40, 70, 0, 0.45], [-1, 692, 240, 18, 34, 10, 0.35],
-    ],
   },
   back: {
     base: 'back.webp', blur: 'back_blur.jpg', masks: 'back', w: 1344, h: 756,
     focus: [500, 20, 845, 745],
-    warp: [
-      [1, 615, 245, 22, 55, 8, 1], [1, 732, 245, 22, 55, -8, 1], [1, 672, 150, 55, 22, 0, 0.8], [1, 672, 215, 45, 45, 0, 0.5],
-      [2, 590, 178, 22, 28, 0, 1], [2, 757, 178, 22, 28, 0, 1],
-      [4, 569, 232, 18, 34, 22, 1], [4, 775, 232, 18, 34, -20, 1],
-      [6, 640, 375, 36, 40, 0, 1], [6, 705, 375, 36, 40, 0, 1], [6, 634, 480, 30, 45, 0, 0.8], [6, 712, 480, 30, 45, 0, 0.8],
-      [7, 622, 585, 26, 45, 0, 1], [7, 722, 585, 26, 45, 0, 1],
-      [-1, 614, 298, 22, 30, 0, 1], [-1, 730, 298, 22, 30, 0, 1], [-1, 672, 292, 55, 30, 0, 0.5],
-      [-1, 640, 400, 38, 60, 0, 0.45], [-1, 705, 400, 38, 60, 0, 0.45], [-1, 569, 232, 20, 34, 22, 0.35], [-1, 775, 232, 20, 34, -20, 0.35],
-    ],
   },
   bench: {
     base: 'bench_off.jpg', orig: 'bench.jpg', blur: 'bench_blur.jpg', masks: 'bench', w: 2000, h: 1116,
     focus: [350, 300, 1365, 1065],
-    warp: [
-      [0, 1095, 515, 85, 58, 25, 1],
-      [1, 1090, 615, 70, 22, 0, 1],
-      [2, 1195, 555, 36, 34, 0, 1],
-      [3, 1265, 568, 50, 18, 12, 1],
-      [4, 1255, 605, 60, 24, 12, 1],
-      [5, 545, 585, 95, 42, -12, 1], [5, 790, 595, 80, 52, -15, 1],
-      [6, 540, 635, 80, 22, -12, 1],
-      [7, 492, 755, 42, 72, -9, 1], [7, 738, 790, 46, 80, -5, 1],
-      [8, 950, 525, 60, 70, 0, 0.35],
-      [-1, 935, 520, 80, 75, 0, 1], [-1, 1080, 560, 80, 45, 0, 0.4], [-1, 545, 585, 90, 40, -12, 0.45], [-1, 790, 595, 80, 50, -15, 0.45],
-    ],
   },
 };
 
@@ -193,10 +135,11 @@ function pixelsOf(img) {      // Maske für das Antippen auf der CPU
 }
 async function loadView(key) {
   const v = VIEWS[key];
-  const names = [v.base, v.blur, v.orig || v.base, ...[0, 1, 2, 3].map(i => `${v.masks}_m${i}.png`)];
+  const names = [v.base, v.blur, v.orig || v.base, ...[0, 1, 2, 3].map(i => `${v.masks}_m${i}.png`), `${v.masks}_wm.png`];
   const imgs = await Promise.all(names.map(loadImg));
-  v.tex = imgs.map((im, i) => texFrom(im, i >= 3));
+  v.tex = imgs.slice(0, 7).map((im, i) => texFrom(im, i >= 3));
   v.cpu = imgs.slice(3, 6).map(pixelsOf);
+  v.wm = pixelsOf(imgs[7]);
   v.disp = new Float32Array(DW * DH * 2);
   v.dispTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, v.dispTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, DW, DH, 0, gl.RG, gl.FLOAT, v.disp);
@@ -204,48 +147,89 @@ async function loadView(key) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  prepFields(v);
   v.ready = true;
   updateWarp(key);
   return v;
 }
 
-/* ---------- Körper: Verformung und Definition aus den Reglern ---------- */
-function groupSize(gi) { return clamp((state.muscle - DEF.muscle) / 100 * 0.9 + (state.groups[GROUPS[gi]] - DEF.group) / 100 * 1.1, -1, 1); }
+/* ---------- Körper: Verformung und Definition aus den Reglern ----------
+   Jede Muskelgruppe wird aus ihrer eigenen Maske aufgebläht oder geschrumpft: Das Bild wird entlang des Gefälles der
+   weichgezeichneten Maske verschoben, der Umriss wandert nach außen bzw. innen. Körperfett bläht vor allem den Bauch. */
+const FAT_W = { Rumpf: 1, 'Po & Beinbeuger': 0.7, 'Rücken': 0.5, Brust: 0.35, Beine: 0.35, Bizeps: 0.25, Trizeps: 0.3, Schultern: 0.1, Waden: 0.1 };
+function blurGrid(a, s) {          // Gauß-Weichzeichner auf dem Verformungsraster (s in Rasterzellen)
+  const r = Math.max(1, Math.ceil(2.5 * s)), k = [];
+  let sum = 0; for (let i = -r; i <= r; i++) { const v = Math.exp(-i * i / (2 * s * s)); k.push(v); sum += v; }
+  const t = new Float32Array(DW * DH), o = new Float32Array(DW * DH);
+  for (let j = 0; j < DH; j++) for (let i = 0; i < DW; i++) {
+    let acc = 0; for (let q = -r; q <= r; q++) acc += a[j * DW + clamp(i + q, 0, DW - 1)] * k[q + r];
+    t[j * DW + i] = acc / sum;
+  }
+  for (let j = 0; j < DH; j++) for (let i = 0; i < DW; i++) {
+    let acc = 0; for (let q = -r; q <= r; q++) acc += t[clamp(j + q, 0, DH - 1) * DW + i] * k[q + r];
+    o[j * DW + i] = acc / sum;
+  }
+  return o;
+}
+function gradField(B) {            // Gefälle, auf 1 normiert (zeigt ins Innere der Gruppe)
+  const f = new Float32Array(DW * DH * 2); let mx = 1e-6;
+  for (let j = 0; j < DH; j++) for (let i = 0; i < DW; i++) {
+    const gx = (B[j * DW + Math.min(i + 1, DW - 1)] - B[j * DW + Math.max(i - 1, 0)]) / 2;
+    const gy = (B[Math.min(j + 1, DH - 1) * DW + i] - B[Math.max(j - 1, 0) * DW + i]) / 2;
+    f[(j * DW + i) * 2] = gx; f[(j * DW + i) * 2 + 1] = gy; mx = Math.max(mx, Math.hypot(gx, gy));
+  }
+  for (let n = 0; n < f.length; n++) f[n] /= mx;
+  return f;
+}
+function prepFields(v) {
+  // Verformungsmasken: Raster DW x DH, drei Kacheln nebeneinander mit je drei Gruppen (werkzeug/masken.py)
+  const cs = v.w / DW, { w, d: px } = v.wm;          // cs: Bildpixel je Rasterzelle
+  const G = GROUPS.map((_, g) => {
+    const a = new Float32Array(DW * DH), t = Math.floor(g / 3), c = g % 3;
+    for (let j = 0; j < DH; j++) for (let i = 0; i < DW; i++) a[j * DW + i] = px[(j * w + t * DW + i) * 4 + c] / 255;
+    return a;
+  });
+  // Dicke je Gruppe = Fläche / Umfang (beim Kreis der halbe Radius, beim Streifen die halbe Breite), in Rasterzellen
+  const thick = G.map(a => {
+    let area = 0, per = 0;
+    for (let j = 1; j < DH - 1; j++) for (let i = 1; i < DW - 1; i++) {
+      const n = j * DW + i; area += a[n];
+      per += Math.hypot((a[n + 1] - a[n - 1]) / 2, (a[n + DW] - a[n - DW]) / 2);
+    }
+    return area > 2 ? area / Math.max(per, 1) : 0;
+  });
+  v.fields = G.map((a, g) => thick[g] ? { f: gradField(blurGrid(a, clamp(thick[g], 0.8, 6))), t: thick[g] * cs } : null);
+  const F = new Float32Array(DW * DH);
+  GROUPS.forEach((g, gi) => { const wt = FAT_W[g] || 0; if (wt) for (let n = 0; n < F.length; n++) F[n] += wt * G[gi][n]; });
+  const tr = thick[8] || 4;
+  v.fatField = { f: gradField(blurGrid(F, clamp(1.6 * tr, 2, 10))), t: tr * cs };
+}
+const muscleSize = () => state.muscle >= DEF.muscle ? (state.muscle - DEF.muscle) / (100 - DEF.muscle) : (state.muscle - DEF.muscle) / DEF.muscle;
+function groupSize(gi) { return clamp(0.6 * muscleSize() + 0.6 * (state.groups[GROUPS[gi]] - DEF.group) / 50, -1, 1); }
 function fatAmount() { return state.fat >= DEF.fat ? (state.fat - DEF.fat) / (100 - DEF.fat) : (state.fat - DEF.fat) / DEF.fat * 0.6; }
+const WARP = { muscle: 0.85, fat: 1.1 };   // Stärke: Verschiebung am Rand in Vielfachen der Dicke
+const GROW = [1, 0.8, 1, 1, 1, 1, 0.9, 1, 0.35];   // je Gruppe; der Bauch wird mit mehr Muskeln kaum breiter
 function updateWarp(key) {
   const v = VIEWS[key]; if (!v.ready) return;
-  const A = v.warp.map(([g, x, y, rx, ry, deg, k]) => {
-    const s = g < 0 ? 0.17 * k * fatAmount() : 0.13 * k * groupSize(g);
-    const r = deg * Math.PI / 180;
-    return { x, y, irx: 1 / rx, iry: 1 / ry, c: Math.cos(r), sn: Math.sin(r), s };
-  }).filter(a => Math.abs(a.s) > 1e-4);
   const d = v.disp; d.fill(0);
-  for (let j = 0; j < DH; j++) {
-    const py = (j + 0.5) / DH * v.h;
-    for (let i = 0; i < DW; i++) {
-      const px = (i + 0.5) / DW * v.w;
-      let dx = 0, dy = 0;
-      for (const a of A) {
-        const ox = px - a.x, oy = py - a.y;
-        const u = (a.c * ox + a.sn * oy) * a.irx, w = (-a.sn * ox + a.c * oy) * a.iry;
-        const rr = u * u + w * w;
-        if (rr < 1) { const f = (1 - rr) * (1 - rr) * a.s; dx += f * ox; dy += f * oy; }
-      }
-      const o = (j * DW + i) * 2; d[o] = dx / v.w; d[o + 1] = dy / v.h;
-    }
-  }
+  const add = (fl, amp) => {
+    if (!fl || Math.abs(amp) < 0.05) return;
+    const f = fl.f; for (let n = 0; n < f.length; n += 2) { d[n] -= amp * f[n] / v.w; d[n + 1] -= amp * f[n + 1] / v.h; }
+  };
+  v.fields.forEach((fl, gi) => fl && add(fl, groupSize(gi) * WARP.muscle * GROW[gi] * fl.t));
+  add(v.fatField, fatAmount() * WARP.fat * v.fatField.t);
   gl.bindTexture(gl.TEXTURE_2D, v.dispTex);
   gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, DW, DH, gl.RG, gl.FLOAT, d);
   dirty = true;
 }
-function relDef(m, f) { return clamp(1.25 - 1.6 * f, 0.05, 1.15) * (0.45 + 0.65 * m); }
+function relDef(m, f) { return clamp(1.25 - 1.6 * f, 0.05, 1.15) * (0.75 + 0.3 * m); }
 function gains() {
   const rel = relDef(state.muscle / 100, state.fat / 100) / relDef(DEF.muscle / 100, DEF.fat / 100);
-  const per = GROUPS.map(g => (state.groups[g] - DEF.group) / 100 * 0.6);
+  const per = GROUPS.map(g => (state.groups[g] - DEF.group) / 100 * 0.25);
   per[8] -= Math.max(0, fatAmount()) * 0.35;       // Bauch verliert mit Körperfett zuerst die Zeichnung
-  return { base: clamp(0.35 + 0.65 * rel, 0.3, 1.55), per };
+  return { base: clamp(0.35 + 0.65 * rel, 0.3, 1.4), per };
 }
-function applyBody() { updateWarp('stand'); updateWarp('bench'); dirty = true; }
+function applyBody() { for (const k in VIEWS) updateWarp(k); dirty = true; }
 
 /* ---------- Kamera: Bildausschnitt, Zoom, Verschieben ---------- */
 const panel = document.getElementById('panel'), grip = document.getElementById('grip');
@@ -484,7 +468,7 @@ resize(); resetCam(true);
 requestAnimationFrame(frame);
 
 /* Testzugang für Prüfskripte */
-window.__lab = { state, setView, setEx, select, applyBody, groupAt, toImage, cam, resetCam, VIEWS,
+window.__lab = { state, setView, setEx, select, applyBody, groupAt, toImage, cam, resetCam, VIEWS, WARP,
   toScreen: (x, y) => { const m = screenMap(); return [(x - m.cx) * m.s + m.ax, (y - m.cy) * m.s + m.ay]; } };
 
 /* Offline: eigener Service Worker nur für diesen Ordner (Scope ./), unabhängig von der App */
