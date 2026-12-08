@@ -1,9 +1,9 @@
-"""Erzeugt aus den beiden Gemini-Bildern (front.jpg, bench.jpg) die Dateien für das Avatar-Labor:
+"""Erzeugt aus den Gemini-Bildern (front.jpg, bench.jpg, back.webp) die Dateien für das Avatar-Labor:
    *_m0..m2.png  Muskelgruppen (je 3 Kanäle, Reihenfolge wie GROUPS), halbe Auflösung
    *_m3.png      R = Haut, G = Körper (Haut + Shorts), B = Leuchten im Original (nur Bank)
    *_blur.jpg    unscharfe Fassung für die Muskeldefinition
    bench_off.jpg Bankdrückbild ohne das rote Leuchten (das Original zeigt es beim Bankdrücken)
-Aufruf: python3 masken.py <Ordner mit front.jpg/bench.jpg> <Zielordner> [--vorschau]
+Aufruf: python3 masken.py <Ordner mit front.jpg/bench.jpg/back.webp> <Zielordner> [--vorschau]
 Benötigt numpy, scipy, pillow. Die Formen (Polygone/Kapseln in Bildpixeln) sind von Hand auf die Bilder gelegt."""
 import json, sys
 import numpy as np
@@ -11,9 +11,13 @@ from PIL import Image, ImageDraw
 from scipy import ndimage as nd
 
 SRC, OUT = sys.argv[1], sys.argv[2]
-W, H = 2000, 1116
+W, H = 2000, 1116                                          # wird je Bild mit set_size gesetzt
 GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po & Beinbeuger', 'Waden', 'Rumpf']
 yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+
+def set_size(w, h):
+    global W, H, yy, xx
+    W, H = w, h; yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
 
 def ss(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
@@ -88,8 +92,8 @@ def build(view, img, groups, body, glow=None, cloth=None):
     save_rgb([half(skin), half(body), half(glow) if glow is not None else half(np.zeros_like(skin))], f'{OUT}/{view}_m3.png')
     return G, skin
 
-def blur_img(img, path):
-    b = np.stack([nd.gaussian_filter(img[..., c], 7) for c in range(3)], -1)
+def blur_img(img, path, sigma=7):
+    b = np.stack([nd.gaussian_filter(img[..., c], sigma) for c in range(3)], -1)
     Image.fromarray(np.clip(b, 0, 255).astype(np.uint8)).resize((W // 2, H // 2), Image.BILINEAR).save(path, quality=88)
 
 # ------------------------------------------------------------------ Stehend (Bild 1)
@@ -158,14 +162,37 @@ Image.fromarray(off.astype(np.uint8)).save(f'{OUT}/bench_off.jpg', quality=90)
 if not os.path.exists(f'{OUT}/bench.jpg') or not os.path.samefile(f'{SRC}/bench.jpg', f'{OUT}/bench.jpg'): shutil.copy(f'{SRC}/bench.jpg', f'{OUT}/bench.jpg')
 blur_img(off, f'{OUT}/bench_blur.jpg')
 
+# ------------------------------------------------------------------ Rückansicht (Bild 3, 1344 x 756, WebP von Gemini)
+set_size(1344, 756)
+k = np.asarray(Image.open(f'{SRC}/back.webp').convert('RGB'), np.float32)
+lumK = k @ np.array([.2126, .7152, .0722], np.float32)
+clothK = poly([(603, 319), (672, 322), (744, 318), (746, 400), (745, 458), (684, 460), (674, 432), (668, 432), (662, 460), (601, 460), (601, 400)], 3)
+skinK = skin_of(k) * (1 - clothK)
+bodyK = np.clip(np.maximum(nd.grey_dilation(skinK, size=(3, 3)) * ss(9, 22, lumK), clothK * ss(6, 14, lumK)), 0, 1)
+gK = {
+    'Schultern': np.maximum(poly([(578, 152), (602, 147), (611, 170), (607, 199), (593, 210), (577, 201), (571, 176)], 6),
+                            poly([(742, 149), (768, 154), (777, 177), (773, 204), (758, 211), (744, 200), (739, 172)], 6)),
+    'Rücken': poly([(600, 150), (625, 135), (648, 124), (700, 124), (722, 135), (746, 150), (742, 200), (736, 240), (723, 262), (718, 318),
+                    (700, 322), (672, 324), (644, 322), (628, 318), (622, 262), (608, 240), (601, 200)], 6),
+    'Rumpf': np.maximum(poly([(604, 256), (624, 262), (630, 320), (610, 320)], 4), poly([(728, 256), (742, 260), (736, 320), (716, 320)], 4)),
+    'Trizeps': np.maximum(capsule((584, 196), (552, 272), 23, 21, 5), capsule((760, 196), (789, 272), 23, 21, 5)),
+    'Po & Beinbeuger': np.maximum.reduce([
+        poly([(600, 328), (672, 330), (672, 418), (640, 428), (602, 422)], 6), poly([(672, 330), (745, 326), (748, 422), (705, 428), (672, 418)], 6),
+        capsule((634, 345), (634, 522), 37, 31, 6), capsule((712, 345), (714, 522), 37, 31, 6)]),
+    'Waden': np.maximum(capsule((624, 534), (622, 682), 30, 17, 6), capsule((722, 534), (724, 682), 30, 17, 6)),
+}
+GK, skinKm = build('back', k, gK, bodyK, cloth=clothK)
+if not os.path.exists(f'{OUT}/back.webp') or not os.path.samefile(f'{SRC}/back.webp', f'{OUT}/back.webp'): shutil.copy(f'{SRC}/back.webp', f'{OUT}/back.webp')
+blur_img(k, f'{OUT}/back_blur.jpg', 4.7)
+
 # ------------------------------------------------------------------ Vorschau
 def preview(img, G, path):
     cols = np.array([[1, .2, .2], [.2, .5, 1], [1, .8, .1], [.2, 1, .3], [1, .3, 1], [.1, 1, 1], [1, .5, 0], [.6, .3, 1], [1, 1, 1]], np.float32)
     ov = np.tensordot(G.transpose(1, 2, 0), cols, axes=([2], [0]))
     a = np.clip(G.sum(0), 0, 1)[..., None] * 0.55
     out = img * (1 - a) + ov * 255 * a
-    Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).resize((1000, 558)).save(path)
-if '--vorschau' in sys.argv: preview(f, GF, f'{OUT}/prev_front.png'); preview(off, GB, f'{OUT}/prev_bench.png')
+    Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).resize((img.shape[1] // 2, img.shape[0] // 2)).save(path)
+if '--vorschau' in sys.argv: preview(f, GF, f'{OUT}/prev_front.png'); preview(off, GB, f'{OUT}/prev_bench.png'); preview(k, GK, f'{OUT}/prev_back.png')
 print('ok')
 
 def crop_prev(img, G, box, path, sc=1.5):
@@ -176,3 +203,4 @@ def crop_prev(img, G, box, path, sc=1.5):
 if '--vorschau' in sys.argv: crop_prev(f, GF, (820, 190, 1200, 520), f'{OUT}/prev_f_arms.png')
 if '--vorschau' in sys.argv: crop_prev(off, GB, (850, 400, 1360, 680), f'{OUT}/prev_b_torso.png')
 if '--vorschau' in sys.argv: crop_prev(off, GB, (400, 480, 960, 1040), f'{OUT}/prev_b_legs.png', 1.0)
+if '--vorschau' in sys.argv: crop_prev(k, GK, (500, 100, 850, 740), f'{OUT}/prev_k.png', 1.3)

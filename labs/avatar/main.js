@@ -12,15 +12,14 @@ const EXERCISES = {
   pullup: { name: 'Klimmzüge', w: { 'Rücken': 1, Bizeps: 0.6, Schultern: 0.3, Rumpf: 0.2 } },
 };
 const DEF = { muscle: 60, fat: 22, group: 50 };
-const ASSET_V = '2';
-const IW = 2000, IH = 1116;          // Bildgröße
+const ASSET_V = '3';
 const DW = 250, DH = 140;            // Raster der Verformung
 const BG = [5 / 255, 7 / 255, 6 / 255];
 
-/* Ansichten. warp: [Gruppe (-1 = Körperfett), x, y, Radius x, Radius y, Drehung in Grad, Stärke] in Bildpixeln */
+/* Ansichten. w/h: Bildgröße. warp: [Gruppe (-1 = Körperfett), x, y, Radius x, Radius y, Drehung in Grad, Stärke] in Bildpixeln */
 const VIEWS = {
   stand: {
-    base: 'front.jpg', blur: 'front_blur.jpg', masks: 'front',
+    base: 'front.jpg', blur: 'front_blur.jpg', masks: 'front', w: 2000, h: 1116,
     focus: [715, 35, 1295, 1105],
     warp: [
       [0, 952, 292, 58, 46, 0, 1], [0, 1048, 288, 58, 46, 0, 1],
@@ -35,8 +34,21 @@ const VIEWS = {
       [-1, 950, 690, 55, 80, 0, 0.45], [-1, 1056, 690, 55, 80, 0, 0.45], [-1, 880, 360, 30, 45, 25, 0.35], [-1, 1145, 355, 30, 45, -31, 0.35],
     ],
   },
+  back: {
+    base: 'back.webp', blur: 'back_blur.jpg', masks: 'back', w: 1344, h: 756,
+    focus: [500, 20, 845, 745],
+    warp: [
+      [1, 615, 245, 22, 55, 8, 1], [1, 732, 245, 22, 55, -8, 1], [1, 672, 150, 55, 22, 0, 0.8], [1, 672, 215, 45, 45, 0, 0.5],
+      [2, 590, 178, 22, 28, 0, 1], [2, 757, 178, 22, 28, 0, 1],
+      [4, 569, 232, 18, 34, 22, 1], [4, 775, 232, 18, 34, -20, 1],
+      [6, 640, 375, 36, 40, 0, 1], [6, 705, 375, 36, 40, 0, 1], [6, 634, 480, 30, 45, 0, 0.8], [6, 712, 480, 30, 45, 0, 0.8],
+      [7, 622, 585, 26, 45, 0, 1], [7, 722, 585, 26, 45, 0, 1],
+      [-1, 614, 298, 22, 30, 0, 1], [-1, 730, 298, 22, 30, 0, 1], [-1, 672, 292, 55, 30, 0, 0.5],
+      [-1, 640, 400, 38, 60, 0, 0.45], [-1, 705, 400, 38, 60, 0, 0.45], [-1, 569, 232, 20, 34, 22, 0.35], [-1, 775, 232, 20, 34, -20, 0.35],
+    ],
+  },
   bench: {
-    base: 'bench_off.jpg', orig: 'bench.jpg', blur: 'bench_blur.jpg', masks: 'bench',
+    base: 'bench_off.jpg', orig: 'bench.jpg', blur: 'bench_blur.jpg', masks: 'bench', w: 2000, h: 1116,
     focus: [350, 300, 1365, 1065],
     warp: [
       [0, 1095, 515, 85, 58, 25, 1],
@@ -69,7 +81,7 @@ const FS = `#version 300 es
 precision highp float;
 uniform sampler2D uBase, uBlur, uOrig, uM0, uM1, uM2, uM3, uDisp;
 uniform vec2 uRes, uOff, uImg;
-uniform float uScale, uGain, uOrigK, uSelK, uHalo;
+uniform float uScale, uGain, uOrigK, uSelK, uHalo, uFade;
 uniform vec3 uGlowA, uGlowB, uGlowC, uSelA, uSelB, uSelC, uGainA, uGainB, uGainC, uBg;
 out vec4 o;
 // Leuchtfarbe nach dem Vorbild des Gemini-Bankdrückbilds: Rot hochziehen (weich begrenzt), Grün/Blau leicht senken
@@ -104,7 +116,7 @@ void main() {
   float edge = 1.0 - smoothstep(0.0, 1.6 * max(fwidth(so), 1e-4), abs(so - 0.5));   // feine Linie, unabhängig vom Zoom
   col += vec3(0.22, 0.88, 0.82) * edge * uSelK * 0.75;
   vec2 e = min(ip, uImg - ip);
-  o = vec4(mix(uBg, col, smoothstep(0.0, 70.0, min(e.x, e.y))), 1.0);
+  o = vec4(mix(uBg, col, smoothstep(0.0, uFade, min(e.x, e.y))), 1.0);
 }`;
 function compile(type, src) {
   const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -176,9 +188,9 @@ function updateWarp(key) {
   }).filter(a => Math.abs(a.s) > 1e-4);
   const d = v.disp; d.fill(0);
   for (let j = 0; j < DH; j++) {
-    const py = (j + 0.5) / DH * IH;
+    const py = (j + 0.5) / DH * v.h;
     for (let i = 0; i < DW; i++) {
-      const px = (i + 0.5) / DW * IW;
+      const px = (i + 0.5) / DW * v.w;
       let dx = 0, dy = 0;
       for (const a of A) {
         const ox = px - a.x, oy = py - a.y;
@@ -186,7 +198,7 @@ function updateWarp(key) {
         const rr = u * u + w * w;
         if (rr < 1) { const f = (1 - rr) * (1 - rr) * a.s; dx += f * ox; dy += f * oy; }
       }
-      const o = (j * DW + i) * 2; d[o] = dx / IW; d[o + 1] = dy / IH;
+      const o = (j * DW + i) * 2; d[o] = dx / v.w; d[o + 1] = dy / v.h;
     }
   }
   gl.bindTexture(gl.TEXTURE_2D, v.dispTex);
@@ -255,6 +267,7 @@ function panBy(dx, dy) {
 /* ---------- Antippen, Ziehen, Zoomen ---------- */
 const pts = new Map();
 let gesture = null, lastTap = 0;
+const TURN = { stand: 'back', back: 'stand' };
 canvas.addEventListener('pointerdown', e => {
   canvas.setPointerCapture(e.pointerId);
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -281,7 +294,13 @@ function up(e) {
   if (!pts.delete(e.pointerId)) return;
   if (pts.size || !gesture) return;
   const g = gesture; gesture = null;
-  if (g.moved || performance.now() - g.t > 500 || e.type === 'pointercancel') return;
+  if (e.type === 'pointercancel') return;
+  // Wischen nach links/rechts (nicht gezoomt): Avatar umdrehen, vorne <-> hinten
+  const sx = e.clientX - g.x, sy = e.clientY - g.y;
+  if (g.moved && TURN[state.view] && cam.tz < 1.05 && Math.abs(sx) > 60 && Math.abs(sx) > 1.6 * Math.abs(sy) && performance.now() - g.t < 900) {
+    setView(TURN[state.view]); return;
+  }
+  if (g.moved || performance.now() - g.t > 500) return;
   const now = performance.now();
   if (now - lastTap < 320) { resetCam(false); lastTap = 0; return; }   // Doppeltippen: Ausschnitt zurücksetzen
   lastTap = now;
@@ -294,6 +313,7 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.
 function groupAt(x, y) {
   const v = VIEWS[state.view]; if (!v.ready) return null;
   let [ix, iy] = toImage(x, y);
+  const IW = v.w, IH = v.h;
   if (ix < 0 || iy < 0 || ix >= IW || iy >= IH) return null;
   const i = clamp(Math.floor(ix / IW * DW), 0, DW - 1), j = clamp(Math.floor(iy / IH * DH), 0, DH - 1);
   ix -= v.disp[(j * DW + i) * 2] * IW; iy -= v.disp[(j * DW + i) * 2 + 1] * IH;
@@ -322,7 +342,7 @@ function setEx(ex) {
 document.querySelectorAll('[data-ex]').forEach(b => b.addEventListener('click', () => setEx(b.dataset.ex)));
 let switching = false;
 function setView(key) {
-  document.querySelectorAll('[data-pose]').forEach(x => x.classList.toggle('on', x.dataset.pose === key));
+  document.querySelectorAll('[data-view]').forEach(x => x.classList.toggle('on', x.dataset.view === key));
   if (key === state.view || switching) return;
   switching = true;
   canvas.classList.add('fade');
@@ -333,8 +353,8 @@ function setView(key) {
     switching = false; requestAnimationFrame(() => canvas.classList.remove('fade'));
   }, 180);
 }
-document.querySelectorAll('[data-pose]').forEach(b => b.addEventListener('click', () => setView(b.dataset.pose)));
-// Auf dem Handy startet das Bedienfeld eingeklappt: sichtbar bleiben Pose und Übungen
+document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+// Auf dem Handy startet das Bedienfeld eingeklappt: sichtbar bleiben Ansicht und Übungen
 function layoutPanel() {
   const chips = panel.querySelector('.chips');
   panel.style.setProperty('--peek', (chips.offsetTop + chips.offsetHeight + 14) + 'px');
@@ -393,7 +413,8 @@ function frame(now) {
     v.tex.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + [0, 1, 2, 3, 4, 5, 6][i]); gl.bindTexture(gl.TEXTURE_2D, t); });
     gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, v.dispTex);
     gl.uniform2f(U.uRes, canvas.width, canvas.height);
-    gl.uniform2f(U.uImg, IW, IH);
+    gl.uniform2f(U.uImg, v.w, v.h);
+    gl.uniform1f(U.uFade, 0.063 * v.h);
     gl.uniform1f(U.uScale, m.s * dpr);
     gl.uniform2f(U.uOff, (m.ax - m.cx * m.s) * dpr, (m.ay - m.cy * m.s) * dpr);
     const gn = gains();
@@ -421,7 +442,9 @@ resize(); resetCam(true);
 (VIEWS.stand.loading = loadView('stand')).then(() => {
   document.getElementById('load').classList.add('done');
   dirty = true; window.__avatarReady = true;
-  VIEWS.bench.loading = loadView('bench').catch(e => console.error(e));   // zweite Ansicht im Hintergrund
+  // übrige Ansichten im Hintergrund laden
+  VIEWS.back.loading = loadView('back').catch(e => console.error(e));
+  VIEWS.bench.loading = loadView('bench').catch(e => console.error(e));
 }).catch(e => { loadTxt.textContent = 'Fehler beim Laden: ' + e.message; console.error(e); });
 requestAnimationFrame(frame);
 
