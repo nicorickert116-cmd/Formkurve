@@ -1,9 +1,9 @@
-"""Erzeugt aus den Gemini-Bildern (front.jpg, bench.jpg, back.webp) die Dateien für das Avatar-Labor:
+"""Erzeugt aus den Gemini-Bildern (front.jpg, bench.jpg, back.webp, side.webp, q34.webp) die Dateien für das Avatar-Labor:
    *_m0..m2.png  Muskelgruppen (je 3 Kanäle, Reihenfolge wie GROUPS), halbe Auflösung
    *_m3.png      R = Haut, G = Körper (Haut + Shorts), B = Leuchten im Original (nur Bank)
    *_blur.jpg    unscharfe Fassung für die Muskeldefinition
    bench_off.jpg Bankdrückbild ohne das rote Leuchten (das Original zeigt es beim Bankdrücken)
-Aufruf: python3 masken.py <Ordner mit front.jpg/bench.jpg/back.webp> <Zielordner> [--vorschau]
+Aufruf: python3 masken.py <Ordner mit den Bildern> <Zielordner> [--vorschau]
 Benötigt numpy, scipy, pillow. Die Formen (Polygone/Kapseln in Bildpixeln) sind von Hand auf die Bilder gelegt."""
 import json, sys
 import numpy as np
@@ -66,8 +66,9 @@ def clean(m, thr=0.35):
     b = nd.binary_opening(nd.binary_fill_holes(b), structure=np.ones((3, 3)))
     return nd.gaussian_filter(b.astype(np.float32), 1.2)
 
-def build(view, img, groups, body, glow=None, cloth=None):
+def build(view, img, groups, body, glow=None, cloth=None, exclude=None, rim=None):
     skin = skin_of(img)
+    if rim is not None: skin = np.maximum(skin, rim)            # helles Randlicht am Körperrand zählt zur Haut
     if cloth is not None: skin = skin * (1 - cloth)          # Shorts sind nie Haut (dunkle Nähte wirken sonst warm)
     # Randlicht (Türkis) am Körperrand gehört dazu: Haut leicht ausdehnen, nur dort, wo Körper ist
     skin = np.maximum(skin, nd.grey_dilation(nd.gaussian_filter(skin, 1.0), size=(5, 5)) * body)
@@ -86,6 +87,7 @@ def build(view, img, groups, body, glow=None, cloth=None):
     G = P / np.maximum(P.sum(0), 1e-6) * tot
     # Beine und Po reichen unter die Shorts, alle anderen Gruppen nur auf Haut
     clip = np.stack([body if name in ('Beine', 'Po & Beinbeuger') else skin for name in GROUPS])
+    if exclude is not None: clip = clip * (1 - exclude)[None]   # z. B. Hände und Unterarme vor dem Körper
     G = np.stack([nd.gaussian_filter(g, 1.6) for g in G * clip])
     hs = [half(g) for g in G]
     save_rgb(hs[0:3], f'{OUT}/{view}_m0.png'); save_rgb(hs[3:6], f'{OUT}/{view}_m1.png'); save_rgb(hs[6:9], f'{OUT}/{view}_m2.png')
@@ -185,6 +187,60 @@ GK, skinKm = build('back', k, gK, bodyK, cloth=clothK)
 if not os.path.exists(f'{OUT}/back.webp') or not os.path.samefile(f'{SRC}/back.webp', f'{OUT}/back.webp'): shutil.copy(f'{SRC}/back.webp', f'{OUT}/back.webp')
 blur_img(k, f'{OUT}/back_blur.jpg', 4.7)
 
+# ------------------------------------------------------------------ Seite (Bild 4, Profil nach links) und schräg vorne (Bild 5), je 1344 x 756
+def rim_of(img, cloth, ymax):
+    """Körperrand im Gegenlicht: deutlich heller als der gleichmäßige Hintergrund (Helligkeit ~13-17), ohne Shorts und Boden."""
+    lum = nd.gaussian_filter(img @ np.array([.2126, .7152, .0722], np.float32), 0.8)
+    return clean(ss(20, 30, lum) * (yy < ymax)) * (1 - cloth)
+
+def hands(img, parts):
+    """Haut innerhalb der angegebenen Formen (Hände/Unterarme), damit sie keiner Gruppe und nicht den Shorts zugeschlagen wird."""
+    return np.clip(np.maximum.reduce([*parts, np.zeros((H, W), np.float32)]) * clean(skin_of(img)), 0, 1)
+
+s4 = np.asarray(Image.open(f'{SRC}/side.webp').convert('RGB'), np.float32)
+handS = hands(s4, [poly([(626, 340), (662, 338), (672, 362), (670, 428), (648, 430), (624, 412)], 4), capsule((675, 282), (648, 362), 17, 15, 4)])
+clothS = poly([(634, 321), (700, 321), (716, 322), (725, 332), (729, 350), (731, 368), (729, 388), (722, 400), (715, 410), (713, 435), (714, 460), (641, 460), (636, 420), (631, 370)], 3) * (1 - handS)
+skinS = skin_of(s4) * (1 - clothS)
+bodyS = np.clip(np.maximum(nd.grey_dilation(skinS, size=(3, 3)) * ss(9, 22, s4 @ np.array([.2126, .7152, .0722], np.float32)), clothS), 0, 1)
+thighS = capsule((683, 345), (682, 522), 46, 34, 6)
+gS = {
+    'Brust': poly([(664, 150), (648, 163), (633, 190), (627, 214), (632, 233), (650, 239), (671, 233), (676, 200), (673, 160)], 5),
+    'Schultern': poly([(672, 150), (700, 145), (716, 154), (724, 178), (722, 205), (710, 214), (690, 210), (674, 195), (668, 170)], 5),
+    'Bizeps': capsule((697, 205), (684, 278), 25, 22, 5, side=((1, 0), False)),
+    'Trizeps': capsule((697, 205), (684, 278), 25, 22, 5, side=((1, 0), True)),
+    'Rücken': poly([(700, 126), (713, 129), (723, 145), (731, 165), (735, 190), (735, 215), (733, 240), (729, 262), (724, 290), (720, 322), (700, 322), (704, 300),
+                    (710, 282), (714, 262), (718, 240), (720, 215), (720, 190), (714, 168), (704, 152)], 4),
+    'Rumpf': poly([(632, 234), (652, 240), (668, 238), (676, 252), (674, 282), (668, 302), (670, 322), (632, 323), (627, 292), (627, 255)], 5),
+    'Beine': thighS,
+    'Po & Beinbeuger': np.maximum(poly([(700, 326), (724, 333), (731, 362), (729, 392), (716, 405), (700, 382)], 5),
+                                  capsule((683, 345), (682, 522), 46, 34, 6, side=((1, 0), True))),
+    'Waden': capsule((690, 538), (689, 668), 31, 18, 5),
+}
+GS, _ = build('side', s4, gS, bodyS, cloth=clothS, exclude=handS, rim=rim_of(s4, clothS, 660))
+
+q4 = np.asarray(Image.open(f'{SRC}/q34.webp').convert('RGB'), np.float32)
+handQ = hands(q4, [poly([(526, 343), (574, 343), (577, 422), (526, 422)], 3), poly([(728, 338), (792, 338), (792, 426), (728, 426)], 3)])
+clothQ = poly([(607, 322), (672, 333), (730, 318), (734, 380), (734, 456), (675, 459), (672, 432), (668, 457), (609, 456), (605, 400)], 3) * (1 - handQ)
+skinQ = skin_of(q4) * (1 - clothQ)
+bodyQ = np.clip(np.maximum(nd.grey_dilation(skinQ, size=(3, 3)) * ss(9, 22, q4 @ np.array([.2126, .7152, .0722], np.float32)), clothQ), 0, 1)
+gQ = {
+    'Brust': poly([(612, 168), (640, 158), (670, 152), (700, 146), (722, 152), (728, 180), (726, 215), (712, 232), (672, 236), (640, 236), (616, 232), (608, 205)], 5),
+    'Schultern': np.maximum(poly([(606, 160), (624, 158), (632, 175), (624, 205), (616, 228), (604, 232), (598, 205), (600, 178)], 5),
+                            poly([(712, 138), (738, 140), (760, 152), (774, 178), (778, 210), (770, 232), (752, 232), (738, 215), (728, 185), (722, 160)], 5)),
+    'Rücken': np.maximum.reduce([
+        poly([(650, 140), (648, 152), (625, 160), (615, 166), (630, 163), (652, 158)], 3), poly([(700, 128), (706, 140), (730, 140), (735, 148), (710, 148), (698, 142)], 3),
+        poly([(726, 215), (735, 225), (737, 260), (733, 300), (722, 300), (724, 260), (722, 225)], 3), poly([(611, 232), (619, 232), (623, 270), (621, 300), (614, 300), (610, 270)], 3)]),
+    'Bizeps': np.maximum(capsule((608, 225), (586, 287), 17, 15, 4, side=((-1, 0), False)), capsule((740, 225), (760, 288), 22, 19, 4, side=((1, 0), False))),
+    'Trizeps': np.maximum(capsule((608, 225), (586, 287), 17, 15, 4, side=((-1, 0), True)), capsule((740, 225), (760, 288), 22, 19, 4, side=((1, 0), True))),
+    'Rumpf': poly([(616, 236), (672, 238), (714, 234), (722, 250), (726, 300), (730, 325), (672, 335), (616, 334), (616, 300), (614, 260)], 5),
+    'Beine': np.maximum.reduce([capsule((640, 395), (643, 525), 33, 28, 6), capsule((703, 395), (708, 525), 33, 28, 6), clothQ]),
+    'Waden': np.maximum(capsule((645, 535), (652, 672), 25, 14, 5), capsule((713, 535), (715, 682), 27, 14, 5)),
+}
+GQ, _ = build('q34', q4, gQ, bodyQ, cloth=clothQ, exclude=handQ, rim=rim_of(q4, clothQ, 660))
+for n, img, sig in (('side', s4, 4.7), ('q34', q4, 4.7)):
+    if not os.path.exists(f'{OUT}/{n}.webp') or not os.path.samefile(f'{SRC}/{n}.webp', f'{OUT}/{n}.webp'): shutil.copy(f'{SRC}/{n}.webp', f'{OUT}/{n}.webp')
+    blur_img(img, f'{OUT}/{n}_blur.jpg', sig)
+
 # ------------------------------------------------------------------ Vorschau
 def preview(img, G, path):
     cols = np.array([[1, .2, .2], [.2, .5, 1], [1, .8, .1], [.2, 1, .3], [1, .3, 1], [.1, 1, 1], [1, .5, 0], [.6, .3, 1], [1, 1, 1]], np.float32)
@@ -204,3 +260,5 @@ if '--vorschau' in sys.argv: crop_prev(f, GF, (820, 190, 1200, 520), f'{OUT}/pre
 if '--vorschau' in sys.argv: crop_prev(off, GB, (850, 400, 1360, 680), f'{OUT}/prev_b_torso.png')
 if '--vorschau' in sys.argv: crop_prev(off, GB, (400, 480, 960, 1040), f'{OUT}/prev_b_legs.png', 1.0)
 if '--vorschau' in sys.argv: crop_prev(k, GK, (500, 100, 850, 740), f'{OUT}/prev_k.png', 1.3)
+if '--vorschau' in sys.argv: crop_prev(s4, GS, (560, 100, 800, 740), f'{OUT}/prev_s.png', 1.3)
+if '--vorschau' in sys.argv: crop_prev(q4, GQ, (500, 100, 850, 740), f'{OUT}/prev_q.png', 1.3)

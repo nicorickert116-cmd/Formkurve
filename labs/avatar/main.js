@@ -34,6 +34,39 @@ const VIEWS = {
       [-1, 950, 690, 55, 80, 0, 0.45], [-1, 1056, 690, 55, 80, 0, 0.45], [-1, 880, 360, 30, 45, 25, 0.35], [-1, 1145, 355, 30, 45, -31, 0.35],
     ],
   },
+  q34: {
+    base: 'q34.webp', blur: 'q34_blur.jpg', masks: 'q34', w: 1344, h: 756,
+    focus: [500, 20, 850, 745],
+    warp: [
+      [0, 632, 200, 26, 30, 0, 1], [0, 690, 192, 38, 34, 0, 1],
+      [1, 616, 265, 8, 30, 0, 1], [1, 728, 260, 9, 35, 0, 1], [1, 632, 155, 20, 8, 0, 0.8], [1, 718, 143, 18, 8, 0, 0.8],
+      [2, 614, 195, 16, 30, 0, 1], [2, 752, 188, 24, 36, 0, 1],
+      [3, 600, 255, 9, 26, 20, 1], [3, 745, 258, 11, 28, -18, 1],
+      [4, 590, 252, 8, 24, 20, 1], [4, 762, 255, 10, 28, -18, 1],
+      [5, 640, 440, 30, 80, 0, 1], [5, 705, 440, 30, 80, -2, 1],
+      [7, 649, 590, 22, 50, -3, 1], [7, 714, 595, 24, 50, 0, 1],
+      [8, 668, 280, 50, 45, 0, 0.35],
+      [-1, 662, 300, 55, 40, 0, 1], [-1, 614, 290, 14, 30, 0, 0.8], [-1, 726, 290, 16, 30, 0, 0.8], [-1, 670, 215, 55, 30, 0, 0.35],
+      [-1, 640, 440, 30, 70, 0, 0.45], [-1, 705, 440, 30, 70, 0, 0.45], [-1, 596, 252, 14, 30, 20, 0.35], [-1, 752, 255, 16, 30, -18, 0.35],
+    ],
+  },
+  side: {
+    base: 'side.webp', blur: 'side_blur.jpg', masks: 'side', w: 1344, h: 756,
+    focus: [520, 20, 860, 745],
+    warp: [
+      [0, 650, 200, 24, 34, 0, 1],
+      [1, 722, 230, 14, 60, -5, 1], [1, 712, 160, 18, 22, 0, 0.8],
+      [2, 702, 180, 26, 28, 0, 1],
+      [3, 682, 242, 13, 30, 10, 1],
+      [4, 702, 240, 13, 30, 10, 1],
+      [5, 668, 455, 26, 80, 0, 1],
+      [6, 716, 370, 20, 34, 0, 1], [6, 700, 470, 18, 50, 0, 0.8],
+      [7, 698, 585, 22, 45, 0, 1],
+      [8, 648, 280, 22, 40, 0, 0.35],
+      [-1, 645, 290, 30, 38, 0, 1], [-1, 705, 300, 20, 30, 0, 0.6], [-1, 650, 215, 25, 25, 0, 0.35],
+      [-1, 685, 450, 40, 70, 0, 0.45], [-1, 692, 240, 18, 34, 10, 0.35],
+    ],
+  },
   back: {
     base: 'back.webp', blur: 'back_blur.jpg', masks: 'back', w: 1344, h: 756,
     focus: [500, 20, 845, 745],
@@ -267,7 +300,7 @@ function panBy(dx, dy) {
 /* ---------- Antippen, Ziehen, Zoomen ---------- */
 const pts = new Map();
 let gesture = null, lastTap = 0;
-const TURN = { stand: 'back', back: 'stand' };
+const TURN = ['stand', 'q34', 'side', 'back'];   // Drehreihenfolge beim Wischen
 canvas.addEventListener('pointerdown', e => {
   canvas.setPointerCapture(e.pointerId);
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -295,10 +328,10 @@ function up(e) {
   if (pts.size || !gesture) return;
   const g = gesture; gesture = null;
   if (e.type === 'pointercancel') return;
-  // Wischen nach links/rechts (nicht gezoomt): Avatar umdrehen, vorne <-> hinten
-  const sx = e.clientX - g.x, sy = e.clientY - g.y;
-  if (g.moved && TURN[state.view] && cam.tz < 1.05 && Math.abs(sx) > 60 && Math.abs(sx) > 1.6 * Math.abs(sy) && performance.now() - g.t < 900) {
-    setView(TURN[state.view]); return;
+  // Wischen nach links/rechts (nicht gezoomt): Avatar weiterdrehen, vorne -> schräg -> Seite -> hinten
+  const sx = e.clientX - g.x, sy = e.clientY - g.y, ti = TURN.indexOf(state.view);
+  if (g.moved && ti >= 0 && cam.tz < 1.05 && Math.abs(sx) > 60 && Math.abs(sx) > 1.6 * Math.abs(sy) && performance.now() - g.t < 900) {
+    setView(TURN[(ti + (sx < 0 ? 1 : TURN.length - 1)) % TURN.length]); return;
   }
   if (g.moved || performance.now() - g.t > 500) return;
   const now = performance.now();
@@ -347,7 +380,10 @@ function setView(key) {
   switching = true;
   canvas.classList.add('fade');
   setTimeout(async () => {
-    try { if (!VIEWS[key].ready) await (VIEWS[key].loading || (VIEWS[key].loading = loadView(key))); }
+    try {
+      if (!VIEWS[key].ready) await (VIEWS[key].loading || (VIEWS[key].loading = loadView(key)));
+      if (!VIEWS[key].ready) { VIEWS[key].loading = null; throw new Error('Ansicht ' + key + ' nicht geladen'); }
+    }
     catch (e) { console.error(e); switching = false; canvas.classList.remove('fade'); return; }
     state.view = key; select(state.sel); resetCam(true); dirty = true;
     switching = false; requestAnimationFrame(() => canvas.classList.remove('fade'));
@@ -443,8 +479,7 @@ resize(); resetCam(true);
   document.getElementById('load').classList.add('done');
   dirty = true; window.__avatarReady = true;
   // übrige Ansichten im Hintergrund laden
-  VIEWS.back.loading = loadView('back').catch(e => console.error(e));
-  VIEWS.bench.loading = loadView('bench').catch(e => console.error(e));
+  for (const k of ['q34', 'side', 'back', 'bench']) VIEWS[k].loading = loadView(k).catch(e => { VIEWS[k].loading = null; console.error(e); });
 }).catch(e => { loadTxt.textContent = 'Fehler beim Laden: ' + e.message; console.error(e); });
 requestAnimationFrame(frame);
 
