@@ -1,9 +1,16 @@
 /* Formkurve · Avatar-Labor
-   Testseite, nicht Teil der App. Gezeigt werden Nicos mit Google Gemini erstellte Avatar-Bilder (./assets):
-   eine 360°-Drehung aus seinem Gemini-Video (96 Bilder, werkzeug/drehen.py) und das Bankdrückbild.
-   Die Muskelgruppen liegen als Masken daneben (werkzeug/masken.py, drehen.py). Ein WebGL2-Shader rechnet daraus
-   rotes Leuchten je Übung und für den angetippten Muskel (an den Beinen auch durch die Shorts), Muskel- und Fettregler
-   (Bildverformung und Definition) und blendet beim Drehen entlang der Bewegung zwischen zwei Nachbarbildern über. */
+   Testseite, nicht Teil der App. Gezeigt wird Nicos Gemini-Avatar in fünf Körperstufen, jede aus einem eigenen
+   Gemini-Drehvideo (werkzeug/stufen.py): 1 untrainiert, 2 normal, 3 sehr muskulös, 4 mehr Körperfett, 5 sehr definiert.
+   Jede Stufe hat 96 Bilder (3,75°, Bild 0 = genau vorne) mit gleichem Ausschnitt und gleichen Farben.
+   Die Regler blenden beim gleichen Winkel zwischen den Stufen, ausgerichtet über den Bewegungsfluss zwischen Stufe 2 und
+   der jeweiligen Stufe (Morphing, keine Doppelkanten): Gesamtmuskulatur 0 → 60 → 100 = Stufe 1 → 2 → 3, Körperfett
+   0 → 50 → 100 = Stufe 5 → 2 → 4. Die Gruppenregler verschieben die Muskelstufe nur innerhalb ihrer Muskelmaske.
+   Umriss und Shortsrand kommen beim Überblenden aus gemischten Abstandsfeldern (jeder Bildpunkt ist Hintergrund, Haut
+   oder Stoff, nie halb durchsichtig), und wo die Stufen trotz Ausrichtung verschieden aussehen, wechselt die Farbe
+   rasch statt halb (vorab gemessene Verlässlichkeit, assets/k*.webp).
+   Die Masken (von Hand auf Stufe 2 gezeichnet, werkzeug/stufenmasken.py) folgen demselben Fluss, deshalb sitzen
+   Leuchten und Antippen in jeder Stufe auf dem Muskel. Beim Drehen blendet die Seite entlang der Bewegung zwischen zwei
+   Nachbarwinkeln über. */
 
 /* ---------- Muskelgruppen wie in der App (GROUPS in src/app/02_library.js), Reihenfolge = Maskenkanäle ---------- */
 const GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po & Beinbeuger', 'Waden', 'Rumpf'];
@@ -13,30 +20,18 @@ const EXERCISES = {
   squat: { name: 'Kniebeugen', w: { Beine: 1, 'Po & Beinbeuger': 0.65, Rumpf: 0.3, 'Rücken': 0.25, Waden: 0.2 } },
   pullup: { name: 'Klimmzüge', w: { 'Rücken': 1, Bizeps: 0.6, Schultern: 0.3, Rumpf: 0.2 } },
 };
-const DEF = { muscle: 60, fat: 22, group: 50 };
-const ASSET_V = '7';
+const DEF = { muscle: 60, fat: 50, group: 50 };
+const GROUP_SPAN = 1.2;                  // Gruppenregler ±50 verschiebt die Muskelstufe dort um ±60 Punkte
 const BG = [5 / 255, 7 / 255, 6 / 255];
+const XSTAGE = [1, 3, 4, 5];             // Stufen mit Fluss zu Stufe 2 (Reihenfolge der Ebenen in x.png)
 
-/* Ansichten. w/h: Bildgröße, focus: Ausschnitt [x0, y0, x1, y1] in Bildpixeln, n: Bilder, dw/dh: Raster der Verformung.
-   turn: 96 Bilder im Abstand von 3,75°, Bild 0 = genau vorne. marks: Bildnummer zu den Knöpfen. wmT: Kacheln der Verformungsmasken
-   je Bild (die vierte enthält Kopf, Hals, Hände und Füße, die beim Wachsen der Muskeln nicht überdeckt werden). */
-const VIEWS = {
-  turn: {
-    n: 96, cols: 8, w: 384, h: 720, focus: [44, 22, 340, 712], dw: 80, dh: 150, wmT: 4,
-    marks: { stand: 0, q34: 10, side: 24, back: 48 },
-    plate: [448, 0, 1280, 720],          // Studiohintergrund: Lage des Ausschnitts darin und Größe (ganze Videobreite)
-  },
-  bench: {
-    n: 1, cols: 1, w: 2000, h: 1116, focus: [350, 300, 1365, 1065], dw: 250, dh: 140, wmT: 3,
-    base: 'bench_off.jpg', orig: 'bench.jpg', blur: 'bench_blur.jpg', masks: 'bench',
-  },
-};
-
-const state = { muscle: DEF.muscle, fat: DEF.fat, groups: Object.fromEntries(GROUPS.map(g => [g, DEF.group])), ex: '', sel: null, view: 'turn' };
-const turn = { ang: 0, vel: 0, target: null, drag: false };    // Drehung in Bildern (0 … 96)
+const state = { muscle: DEF.muscle, fat: DEF.fat, groups: Object.fromEntries(GROUPS.map(g => [g, DEF.group])), ex: '', sel: null };
+const turn = { ang: 0, vel: 0, target: null, drag: false };    // Drehung in Bildern (0 … n)
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const mod = (a, n) => ((a % n) + n) % n;
-let dirty = true, glowK = 0, selK = 0, selShown = null, last = performance.now(), dpr = 1, bodyVer = 1;
+let dirty = true, glowK = 0, selK = 0, selShown = null, last = performance.now(), dpr = 1;
+let M = null;                             // Beschreibung der Bilder (assets/stufen.json)
+const stageOn = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };   // 1 = Bilder dieser Stufe sind auf der Grafikkarte
 
 /* ---------- WebGL2 ---------- */
 const canvas = document.getElementById('c');
@@ -46,67 +41,181 @@ if (!gl) throw new Error('Dieser Browser kann WebGL2 nicht anzeigen.');
 
 const VS = `#version 300 es
 void main(){ vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
+
+/* Umwandlung beim Laden: Ein Kachelbogen (RGB) wird Bild für Bild in Helligkeit (volle Auflösung) und Farbe (halbe
+   Auflösung) zerlegt. So brauchen fünf Stufen à 96 Bilder nur 1,5 statt 4 Byte je Bildpunkt auf der Grafikkarte. */
+const FS_SPLIT = `#version 300 es
+precision highp float;
+uniform sampler2D uSrc;
+uniform vec2 uSrcSize, uOrg;
+uniform float uMode;
+out vec4 o;
+void main() {
+  vec2 p = gl_FragCoord.xy;                         // Bildpunkt im Ziel (y von unten)
+  vec2 s = uMode < 0.5 ? p : p * 2.0;                // Farbe: Mitte von 2 x 2 Bildpunkten
+  vec2 uv = (uOrg + s) / uSrcSize;                   // Zeile 0 = oberste Bildzeile, wie beim Hochladen
+  vec3 c = texture(uSrc, uv).rgb;
+  float y = dot(c, vec3(0.299, 0.587, 0.114));
+  if (uMode < 0.5) o = vec4(y, 0.0, 0.0, 1.0);
+  else o = vec4((c.b - y) / 1.772 + 0.5, (c.r - y) / 1.402 + 0.5, 0.0, 1.0);
+}`;
+
 const FS = `#version 300 es
 precision highp float;
 precision highp sampler2DArray;
-uniform sampler2DArray uBase, uBlur, uOrig, uM0, uM1, uM2, uM3, uDisp, uFlow;
+uniform sampler2DArray uY, uC, uX, uM0, uM1, uM2, uM3, uF, uA, uK;
 uniform sampler2D uPlate;
-uniform vec4 uPlateR;
-uniform vec2 uRes, uOff, uImg;
-uniform float uScale, uGain, uOrigK, uHalo, uFade, uLa, uLb, uT;
-uniform vec3 uGlowA, uGlowB, uGlowC, uGainA, uGainB, uGainC, uBg;
+uniform vec4 uPlateR, uOn;
+uniform vec2 uRes, uOff, uImg, uFat, uPick, uAImg;
+uniform float uScale, uFade, uLa, uLb, uT, uN, uXS, uFS, uMus, uHalo, uPickMode, uSK;
+uniform vec3 uGoA, uGoB, uGoC, uGlowA, uGlowB, uGlowC, uBg;
 out vec4 o;
-vec2 qa, qb;
-// Zwei Nachbarbilder der Drehung: Bild A an qa, Bild B an qb, gemischt nach uT (beim Stillstand nur A)
-vec4 S(sampler2DArray t) { return mix(texture(t, vec3(qa, uLa)), texture(t, vec3(qb, uLb)), uT); }
-vec4 SL(sampler2DArray t, float l) { return mix(textureLod(t, vec3(qa, uLa), l), textureLod(t, vec3(qb, uLb), l), uT); }
-vec3 soft(sampler2DArray t) { return 0.5 * (SL(t, 3.5).rgb + SL(t, 5.0).rgb); }
-// Grundbild an einer versetzten Stelle (für die mittlere Bildschärfe)
-vec3 B2(vec2 o) { return mix(texture(uBase, vec3(qa + o, uLa)).rgb, texture(uBase, vec3(qb + o, uLb)).rgb, uT); }
+
+vec3 rgbAt(float layer, vec2 p) {
+  float y = texture(uY, vec3(p, layer)).r;
+  vec2 c = texture(uC, vec3(p, layer)).rg - 0.5;
+  return vec3(y + 1.402 * c.y, y - 0.344136 * c.x - 0.714136 * c.y, y + 1.772 * c.x);
+}
+// Fluss zwischen Stufe 2 und Stufe s (Ebenenblock b), Viertelauflösung: links Stufe 2 -> s (auf dem Raster von
+// Stufe 2), rechts s -> Stufe 2 (auf dem Raster von s). Ergebnis xy bzw. zw in Bildanteilen.
+vec4 X(float b, float k, vec2 p) {
+  vec3 l = vec3(clamp(p.x, 0.006, 0.994) * 0.5, p.y, b * uN + k);
+  vec2 d = texture(uX, l).xy, e = texture(uX, l + vec3(0.5, 0.0, 0.0)).xy;
+  return (vec4(d, e) * 255.0 - 128.0) * uXS / uImg.xyxy;
+}
+// Muskelstufe an einer Stelle: global, dazu die Gruppenregler innerhalb ihrer Maske (0,6 = Stufe 2). Die Masken
+// werden dafür weich gelesen (Mipmap), damit die Stufe am Muskelrand sanft übergeht und nichts verzerrt wird.
+float level(float k, vec2 q) {
+  const float lod = 2.6;
+  return uMus + dot(textureLod(uM0, vec3(q, k), lod).rgb, uGoA) + dot(textureLod(uM1, vec3(q, k), lod).rgb, uGoB) + dot(textureLod(uM2, vec3(q, k), lod).rgb, uGoC);
+}
+// Abstandsfelder je Stufe (1/3 Auflösung): Körper- und Shortsrand in Bildpunkten, innen positiv
+vec2 sdAt(float L, vec2 p) { return (texture(uA, vec3(p, L)).rg * 255.0 - 128.0) / uSK; }
+vec2 sdDir(float L, vec2 p, bool sh) {
+  vec2 h = 1.0 / uAImg;
+  vec2 ax = sdAt(L, p + vec2(h.x, 0.0)) - sdAt(L, p - vec2(h.x, 0.0));
+  vec2 ay = sdAt(L, p + vec2(0.0, h.y)) - sdAt(L, p - vec2(0.0, h.y));
+  vec2 g = sh ? vec2(ax.y, ay.y) : vec2(ax.x, ay.x);
+  float l = length(g);
+  return l > 1e-3 ? g / l : vec2(0.0);
+}
+// Stelle in einer Stufe, an der die gewünschte Art liegt (1 Haut, 2 Shorts): je ein Schritt über den Körperrand
+// und den Shortsrand. nat = 1, wenn die Stufe dort von sich aus passt; ok = 0, wenn sie auch danach nicht passt.
+vec2 fit(float L, vec2 p, vec2 s, float want, out float ok, out float nat) {
+  const float m = 0.6;
+  nat = step(0.0, s.x) * (want > 1.5 ? step(0.0, s.y) : step(s.y, 0.0));
+  if (s.x < m) { p += sdDir(L, p, false) * (m - s.x) / uImg; s = sdAt(L, p); }
+  if (want > 1.5) { if (s.y < m) { p += sdDir(L, p, true) * (m - s.y) / uImg; s = sdAt(L, p); } }
+  else if (s.y > -m) { p -= sdDir(L, p, true) * (s.y + m) / uImg; s = sdAt(L, p); }
+  ok = step(0.0, s.x) * (want > 1.5 ? step(0.0, s.y) : step(s.y, 0.0));
+  return p;
+}
+vec3 plateAt(vec2 q) { return texture(uPlate, (q * uImg + uPlateR.xy) / uPlateR.zw).rgb; }
+// Körperfarbe für die gewünschte Art (1 Haut, 2 Shorts) aus Stufe 2 und je einer Muskel- und Fettstufe
+vec3 bodyCol(float want, float L2, vec2 p2, vec2 s2, float Lm, vec2 pm, vec2 sm, float Lf, vec2 pf, vec2 sf, float wm, float wf) {
+  float o2, n2, om = 0.0, nm = 0.0, of = 0.0, nf = 0.0;
+  vec3 b2 = rgbAt(L2, fit(L2, p2, s2, want, o2, n2)), bmc = b2, bfc = b2;
+  if (wm > 0.0) bmc = rgbAt(Lm, fit(Lm, pm, sm, want, om, nm));
+  if (wf > 0.0) bfc = rgbAt(Lf, fit(Lf, pf, sf, want, of, nf));
+  // Stufen, die dort von sich aus passen, bestimmen die Farbe; nur verschobene Stellen zählen wenig, Stufen, die
+  // gar nicht passen, werden von den anderen vertreten (so erscheint eine Hand nur einmal und deckend)
+  float sn = n2 + nm + nf, so = o2 + om + of;
+  vec3 av = sn > 0.0 ? (n2 * b2 + nm * bmc + nf * bfc) / sn : (so > 0.0 ? (o2 * b2 + om * bmc + of * bfc) / so : b2);
+  b2 = mix(av, b2, mix(0.15 * o2, 1.0, n2)); bmc = mix(av, bmc, mix(0.15 * om, 1.0, nm)); bfc = mix(av, bfc, mix(0.15 * of, 1.0, nf));
+  // Wo die Stufen trotz Ausrichtung stark verschieden aussehen (z. B. Finger an anderer Stelle), nicht halb
+  // überblenden, sondern rasch zur näheren Stufe wechseln: keine doppelten Finger, Kanten oder Nähte
+  const vec3 LU = vec3(0.3, 0.59, 0.11);
+  float km = smoothstep(0.12, 0.3, abs(dot(bmc - b2, LU))), kf = smoothstep(0.12, 0.3, abs(dot(bfc - b2, LU)));
+  if (wm > 0.0) km = max(km, smoothstep(0.25, 0.6, texture(uK, vec3(p2, Lm)).r));   // vorab gemessen
+  if (wf > 0.0) kf = max(kf, smoothstep(0.25, 0.6, texture(uK, vec3(p2, Lf)).r));
+  float wme = mix(wm, smoothstep(0.55, 0.7, wm), km), wfe = mix(wf, smoothstep(0.55, 0.7, wf), kf);
+  return b2 + wme * (bmc - b2) + wfe * (bfc - b2);
+}
+// Körper bei Winkelbild k an der Stelle q: Stufe 2 und je eine Muskel- und Fettstufe, gegenseitig ausgerichtet.
+// Liefert die Farbe und in p2 die entsprechende Stelle in Stufe 2 (dort liegen die Masken).
+// Umriss und Shortsrand kommen aus den gemischten Abstandsfeldern: Jeder Bildpunkt ist entweder Körper (Haut oder
+// Shorts) oder Hintergrund, und gemischt werden nur Farben derselben Art. So scheint nirgends ein Körperteil der
+// einen Stufe halb durchsichtig über dem Hintergrund oder dem Stoff der anderen (keine Doppelkanten).
+vec3 body(float k, vec2 q, out vec2 p2) {
+  float L = level(k, q);
+  float wm = 0.0, bm = 0.0, lm = 0.0;
+  if (L < 0.6) { wm = clamp((0.6 - L) / 0.6, 0.0, 1.0) * uOn.x; bm = 0.0; lm = 0.0; }
+  else { wm = clamp((L - 0.6) / 0.4, 0.0, 1.0) * uOn.y; bm = 1.0; lm = 2.0; }
+  float wf = 0.0, bf = 0.0, lf = 0.0;
+  if (uFat.x > 0.0) { wf = uFat.x * uOn.w; bf = 3.0; lf = 4.0; }
+  else { wf = uFat.y * uOn.z; bf = 2.0; lf = 3.0; }
+  vec4 xm = wm > 0.0 ? X(bm, k, q) : vec4(0.0), xf = wf > 0.0 ? X(bf, k, q) : vec4(0.0);
+  p2 = q + wm * xm.zw + wf * xf.zw;
+  float L2 = uN + k, Lm = lm * uN + k, Lf = lf * uN + k;
+  vec3 c2 = rgbAt(L2, p2);
+  if (wm <= 0.0 && wf <= 0.0) return c2;
+  vec2 pm = q + (1.0 - wm) * xm.xy + wf * xf.zw, pf = q + (1.0 - wf) * xf.xy + wm * xm.zw;
+  vec3 cm = wm > 0.0 ? rgbAt(Lm, pm) : c2, cf = wf > 0.0 ? rgbAt(Lf, pf) : c2;
+  vec3 mixed = c2 + wm * (cm - c2) + wf * (cf - c2);
+  vec2 s2 = sdAt(L2, p2), sm = wm > 0.0 ? sdAt(Lm, pm) : s2, sf = wf > 0.0 ? sdAt(Lf, pf) : s2;
+  vec2 sI = s2 + wm * (sm - s2) + wf * (sf - s2);
+  float a = clamp(sI.x * uScale * 2.0 + 0.5, 0.0, 1.0);   // scharf: keine halb durchsichtigen Flächen, wo zwei Umrisse sich aufheben
+  vec3 cb = mixed, cg = mixed;
+  if (a > 0.0) {                                  // Shortsrand weich, damit er nicht ausfranst
+    float as = clamp(sI.y * uScale * 1.5 + 0.5, 0.0, 1.0);
+    if (as >= 1.0) cb = bodyCol(2.0, L2, p2, s2, Lm, pm, sm, Lf, pf, sf, wm, wf);
+    else if (as <= 0.0) cb = bodyCol(1.0, L2, p2, s2, Lm, pm, sm, Lf, pf, sf, wm, wf);
+    else cb = mix(bodyCol(1.0, L2, p2, s2, Lm, pm, sm, Lf, pf, sf, wm, wf), bodyCol(2.0, L2, p2, s2, Lm, pm, sm, Lf, pf, sf, wm, wf), as);
+  }
+  if (a < 1.0) {                                  // Hintergrund nur aus Stufen, die dort Hintergrund zeigen
+    float g2 = max(1.0 - wm - wf, 0.05) * clamp(0.5 - s2.x, 0.0, 1.0);
+    float gm = wm * clamp(0.5 - sm.x, 0.0, 1.0), gf = wf * clamp(0.5 - sf.x, 0.0, 1.0);
+    float gs = g2 + gm + gf;
+    cg = gs > 1e-3 ? (g2 * c2 + gm * cm + gf * cf) / gs : plateAt(q);
+  }
+  return mix(mixed, mix(cg, cb, a), clamp(max(wm, wf) * 5.0, 0.0, 1.0));   // ganz nahe an einer Stufe: Original
+}
 // Leuchtfarbe nach dem Vorbild des Gemini-Bankdrückbilds: Rot hochziehen (weich begrenzt), Grün/Blau leicht senken
 vec3 glowCol(vec3 c) {
   float r = 1.0 - pow(1.0 - clamp(c.r * 1.12 + 0.03, 0.0, 1.0), 1.5);
   return vec3(r, c.g * 0.74, c.b * 0.72);
 }
+vec4 MK(sampler2DArray t, vec2 pa, vec2 pb, float lod) {
+  return mix(textureLod(t, vec3(pa, uLa), lod), textureLod(t, vec3(pb, uLb), lod), uT);
+}
 void main() {
-  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+  vec2 fc = uPickMode > 0.5 ? uPick : gl_FragCoord.xy;
+  vec2 px = vec2(fc.x, uRes.y - fc.y);
   vec2 ip = (px - uOff) / uScale;
-  vec2 uv = ip / uImg;
-  vec2 q = uv - mix(texture(uDisp, vec3(uv, uLa)).xy, texture(uDisp, vec3(uv, uLb)).xy, uT);
-  qa = q; qb = q;
+  vec2 q = ip / uImg;
+  vec2 qa = q, qb = q;
   if (uT > 0.0) {
-    // Bewegung zum Nachbarbild (Viertelauflösung, links A->B, rechts B->A, 128 = 0, eine Stufe = 0,5 Bildpixel)
+    // Bewegung zum Nachbarwinkel (Stufe 2, Viertelauflösung, links A->B, rechts B->A)
     vec2 fu = vec2(clamp(q.x, 0.01, 0.99) * 0.5, q.y);
-    vec2 fab = (texture(uFlow, vec3(fu, uLa)).xy * 255.0 - 128.0) * 0.5 / uImg;
-    vec2 fba = (texture(uFlow, vec3(fu + vec2(0.5, 0.0), uLa)).xy * 255.0 - 128.0) * 0.5 / uImg;
+    vec2 fab = (texture(uF, vec3(fu, uLa)).xy * 255.0 - 128.0) * uFS / uImg;
+    vec2 fba = (texture(uF, vec3(fu + vec2(0.5, 0.0), uLa)).xy * 255.0 - 128.0) * uFS / uImg;
     qa = q + uT * fba; qb = q + (1.0 - uT) * fab;
   }
-  vec3 base = S(uBase).rgb, bl = S(uBlur).rgb;
-  vec3 a = S(uM0).rgb, b = S(uM1).rgb, c = S(uM2).rgb;
-  vec2 sk = S(uM3).rg;
+  vec2 pa, pb = vec2(0.0);
+  vec3 col = body(uLa, qa, pa);
+  if (uT > 0.0) col = mix(col, body(uLb, qb, pb), uT); else pb = pa;
+  vec3 a = MK(uM0, pa, pb, 0.0).rgb, b = MK(uM1, pa, pb, 0.0).rgb, c = MK(uM2, pa, pb, 0.0).rgb;
+  if (uPickMode > 0.5) {               // Antippen: stärkste Gruppe an dieser Stelle
+    float v[9] = float[9](a.r, a.g, a.b, b.r, b.g, b.b, c.r, c.g, c.b);
+    float best = 0.0, bi = 0.0;
+    for (int i = 0; i < 9; i++) if (v[i] > best) { best = v[i]; bi = float(i + 1); }
+    o = vec4(bi / 255.0, best, 0.0, 1.0); return;
+  }
+  col = clamp(col, 0.0, 1.0);
+  vec2 sk = MK(uM3, pa, pb, 0.0).rg;
   float skin = sk.r;
-  // Muskeldefinition in zwei Bändern: die Muskelrillen und -wölbungen (zwischen der unscharfen, nur aus Haut gemittelten
-  // Fassung und einer leicht weichgezeichneten) folgen dem Regler stark, die feine Hautzeichnung nur wenig
-  vec2 dd = 1.25 / uImg;
-  vec3 mid = 0.25 * (B2(dd) + B2(-dd) + B2(vec2(dd.x, -dd.y)) + B2(vec2(-dd.x, dd.y)));
-  // Nur auf den Muskelgruppen (Kopf, Hände, Füße bleiben wie im Video) und nicht am weichen Rand der Hautmaske, sonst
-  // entstünde neben dem Körper ein heller Saum. Verstärkt wird vor allem die Helligkeit, damit die Hautfarbe bleibt.
-  float mw = smoothstep(0.5, 0.95, skin) * clamp(dot(a + b + c, vec3(1.0)), 0.0, 1.0);
-  float D = mix(1.0, clamp(uGain + dot(a, uGainA) + dot(b, uGainB) + dot(c, uGainC), 0.05, 2.4), mw);
-  vec3 band = mid - bl, fine = base - mid;
-  band = mix(vec3(dot(band, vec3(0.3, 0.55, 0.15))), band, 0.4);
-  vec3 col = max(base + (D - 1.0) * band + (clamp(0.75 + 0.25 * D, 0.7, 1.2) - 1.0) * fine, 0.0);
-  col += (texture(uOrig, vec3(qa, uLa)).rgb - base) * uOrigK;           // Original-Leuchten aus dem Gemini-Bild (nur Bank)
   float gw = clamp(dot(a, uGlowA) + dot(b, uGlowB) + dot(c, uGlowC), 0.0, 1.0) * skin;
   col = mix(col, glowCol(col), gw);
   // Durch die Shorts: Oberschenkel und Po scheinen weich rot durch den dunklen Stoff, Falten fangen etwas mehr Licht
   float cloth = clamp(sk.g - skin, 0.0, 1.0);
-  float gs = clamp(dot(SL(uM0, 1.5).rgb, uGlowA) + dot(SL(uM1, 1.5).rgb, uGlowB) + dot(SL(uM2, 1.5).rgb, uGlowC), 0.0, 1.0) * cloth;
-  col += vec3(0.78, 0.08, 0.05) * gs * (0.26 + 2.2 * dot(base, vec3(0.3, 0.55, 0.15)));
-  vec3 ha = soft(uM0), hb = soft(uM1), hc = soft(uM2);
+  float gs = clamp(dot(MK(uM0, pa, pb, 1.5).rgb, uGlowA) + dot(MK(uM1, pa, pb, 1.5).rgb, uGlowB) + dot(MK(uM2, pa, pb, 1.5).rgb, uGlowC), 0.0, 1.0) * cloth;
+  col += vec3(0.78, 0.08, 0.05) * gs * (0.26 + 2.2 * dot(col, vec3(0.3, 0.55, 0.15)));
+  vec3 ha = 0.5 * (MK(uM0, pa, pb, 3.5).rgb + MK(uM0, pa, pb, 5.0).rgb);
+  vec3 hb = 0.5 * (MK(uM1, pa, pb, 3.5).rgb + MK(uM1, pa, pb, 5.0).rgb);
+  vec3 hc = 0.5 * (MK(uM2, pa, pb, 3.5).rgb + MK(uM2, pa, pb, 5.0).rgb);
   float halo = clamp(dot(ha, uGlowA) + dot(hb, uGlowB) + dot(hc, uGlowC), 0.0, 1.0);
   col += vec3(0.62, 0.07, 0.04) * halo * uHalo * (1.0 - 0.85 * skin) * (1.0 - 0.75 * cloth);   // Schein vor allem neben dem Körper
-  // Außerhalb des Bildausschnitts der ruhende Studiohintergrund (bei der Drehung), zum Rand hin in die Seitenfarbe
+  // Außerhalb des Bildausschnitts der ruhende Studiohintergrund, zum Rand hin in die Seitenfarbe
   vec2 e = min(ip, uImg - ip), pp = ip + uPlateR.xy, pe = min(pp, uPlateR.zw - pp);
   vec3 outc = texture(uPlate, pp / uPlateR.zw).rgb;
   col = mix(outc, col, clamp(min(e.x, e.y) + 0.5, 0.0, 1.0));
@@ -117,225 +226,173 @@ function compile(type, src) {
   if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
   return s;
 }
-const prog = gl.createProgram();
-gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
-gl.linkProgram(prog);
-if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-gl.useProgram(prog);
-const U = {};
-for (let i = 0, n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS); i < n; i++) {
-  const name = gl.getActiveUniform(prog, i).name; U[name] = gl.getUniformLocation(prog, name);
+function program(fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, VS)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const U = {};
+  for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) {
+    const name = gl.getActiveUniform(p, i).name.replace(/\[0\]$/, ''); U[name] = gl.getUniformLocation(p, name);
+  }
+  return { p, U };
 }
-const UNITS = ['uBase', 'uBlur', 'uOrig', 'uM0', 'uM1', 'uM2', 'uM3', 'uDisp', 'uFlow', 'uPlate'];
+const main = program(FS), split = program(FS_SPLIT);
+const U = main.U;
+const UNITS = ['uY', 'uC', 'uX', 'uM0', 'uM1', 'uM2', 'uM3', 'uF', 'uPlate', 'uA', 'uK'];
+gl.useProgram(main.p);
 UNITS.forEach((n, i) => gl.uniform1i(U[n], i));
 gl.bindVertexArray(gl.createVertexArray());
+gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
 
-function loadImg(name) {
-  return new Promise((res, rej) => {
-    const im = new Image(); im.decoding = 'async';
-    im.onload = () => res(im); im.onerror = () => rej(new Error('Bild fehlt: ' + name));
-    im.src = './assets/' + name + '?v=' + ASSET_V;
-  });
+/* Bilder als ImageBitmap dekodieren (auf der CPU, ohne Rücklesen von der Grafikkarte). Masken und Fluss sind Daten:
+   keine Farbraumumrechnung und keine Prämultiplikation. */
+async function loadImg(name, data) {
+  const r = await fetch('./assets/' + name + '?v=' + M.v);
+  if (!r.ok) throw new Error('Bild fehlt: ' + name);
+  const blob = await r.blob();
+  return createImageBitmap(blob, data ? { premultiplyAlpha: 'none', colorSpaceConversion: 'none' } : { premultiplyAlpha: 'none' });
 }
-/* Bildstapel (TEXTURE_2D_ARRAY): Kachel i liegt in Ebene i. Kacheln werden über eine kleine Leinwand ausgeschnitten. */
-const cut = document.createElement('canvas'), cutX = cut.getContext('2d', { willReadFrequently: false });
-function stack(tiles, w, h, { mip = true, raw = false } = {}) {
+function texParams(target, filter) {
+  gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, filter);
+  gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, filter === gl.NEAREST ? gl.NEAREST : gl.LINEAR);
+  gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+}
+function arrayTex(fmt, w, h, layers, mip) {
   const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
-  const levels = mip ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1;
-  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, levels, gl.RGBA8, w, h, tiles.length);
-  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, raw ? gl.NONE : gl.BROWSER_DEFAULT_WEBGL);
-  tiles.forEach(([img, sx, sy], i) => {
-    let src = img;
-    if (sx || sy || img.width !== w || img.height !== h) {
-      if (cut.width !== w || cut.height !== h) { cut.width = w; cut.height = h; }
-      cutX.clearRect(0, 0, w, h); cutX.drawImage(img, sx, sy, w, h, 0, 0, w, h); src = cut;
-    }
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, src);
-  });
-  if (mip) gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, mip ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1, fmt, w, h, layers);
+  texParams(gl.TEXTURE_2D_ARRAY, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
   return t;
 }
-const grid = (img, n, cols) => {         // Kacheln eines Rasterbilds (cols Spalten)
-  const rows = Math.ceil(n / cols), w = img.width / cols, h = img.height / rows;
-  return { w, h, tiles: Array.from({ length: n }, (_, i) => [img, (i % cols) * w, Math.floor(i / cols) * h]) };
-};
-function pixelsOf(img, scale = 1) {      // Masken für das Antippen und die Verformung auf der CPU
-  const c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, c.width, c.height);
-  return { w: c.width, h: c.height, d: x.getImageData(0, 0, c.width, c.height).data };
+/* Kachelbogen (cols Spalten) in die Ebenen first … first+n-1 eines Bildstapels kopieren: der ganze Bogen kommt als
+   eine Textur auf die Grafikkarte, die Kacheln werden dort Bildpunkt für Bildpunkt in die Ebenen kopiert (texelFetch,
+   ohne Umweg über eine Leinwand und ohne Rücklesen). Masken und Fluss sind Daten: keine Farbraumumrechnung. */
+const FS_COPY = `#version 300 es
+precision highp float;
+uniform sampler2D uSrc;
+uniform vec2 uOrg;
+uniform float uHalf;
+out vec4 o;
+void main() {
+  ivec2 p = ivec2(uOrg + floor(gl_FragCoord.xy));
+  if (uHalf > 0.5) o = vec4(texelFetch(uSrc, p, 0).r, texelFetch(uSrc, p + ivec2(int(uHalf), 0), 0).r, 0.0, 1.0);
+  else o = texelFetch(uSrc, p, 0);
+}`;
+let copy = null;
+function sheetInto(t, img, first, n, cols, w, h, tw = w, half = 0) {
+  if (!copy) copy = program(FS_COPY);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, null); gl.bindTexture(gl.TEXTURE_2D, srcTex);
+  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
+  texParams(gl.TEXTURE_2D, gl.NEAREST);
+  gl.useProgram(copy.p); gl.uniform1i(copy.U.uSrc, 0); gl.uniform1f(copy.U.uHalf, half);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, w, h);
+  for (let i = 0; i < n; i++) {
+    gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, t, 0, first + i);
+    gl.uniform2f(copy.U.uOrg, (i % cols) * tw, Math.floor(i / cols) * h);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.useProgram(main.p);
 }
 function tex2D(img) {
   const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
   gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  texParams(gl.TEXTURE_2D, gl.LINEAR);
   return t;
 }
-let zeroFlow = null;                     // ruhende Ansichten: Bewegung 0 (Wert 128)
-function noFlow() {
-  if (zeroFlow) return zeroFlow;
-  const c = document.createElement('canvas'); c.width = c.height = 2;
-  const x = c.getContext('2d'); x.fillStyle = 'rgb(128,128,128)'; x.fillRect(0, 0, 2, 2);
-  return (zeroFlow = stack([[c, 0, 0]], 2, 2, { mip: false, raw: true }));
+
+/* ---------- Bilder laden ---------- */
+const T = {};                             // Texturen
+let fbo = null, srcTex = null;
+function initTextures() {
+  const { n, w, h, stages } = M;
+  T.Y = arrayTex(gl.R8, w, h, stages * n, false);
+  T.C = arrayTex(gl.RG8, w / 2, h / 2, stages * n, false);
+  T.X = arrayTex(gl.RGBA8, M.xw * 2, M.xh, XSTAGE.length * n, false);
+  T.A = arrayTex(gl.RG8, M.mw, M.mh, stages * n, false);
+  T.K = arrayTex(gl.R8, M.mw, M.mh, stages * n, false);
+  fbo = gl.createFramebuffer(); srcTex = gl.createTexture();
 }
-async function loadView(key) {
-  const v = VIEWS[key];
-  if (key === 'turn') {
-    const names = [...Array.from({ length: v.n / v.cols }, (_, i) => `turn_base_${i}.webp`), 'turn_blur.jpg',
-      ...[0, 1, 2, 3].map(i => `turn_m${i}.png`), 'turn_flow.png', 'turn_wm.png', 'turn_plate.jpg'];
-    const imgs = await Promise.all(names.map(loadImg));
-    const nb = v.n / v.cols, [blurI, m0, m1, m2, m3, flowI, wmI, plateI] = imgs.slice(nb);
-    v.plateTex = tex2D(plateI);
-    const baseTiles = imgs.slice(0, nb).flatMap(im => Array.from({ length: v.cols }, (_, i) => [im, i * v.w, 0]));
-    const base = stack(baseTiles, v.w, v.h, { mip: false });   // wird nur vergrößert gezeigt: ohne Mipmaps (spart Speicher)
-    const bg = grid(blurI, v.n, v.cols), blur = stack(bg.tiles, bg.w, bg.h, { mip: false });
-    const ms = [m0, m1, m2, m3].map(im => { const g = grid(im, v.n, v.cols); return stack(g.tiles, g.w, g.h, { raw: true }); });
-    const fg = grid(flowI, v.n, v.cols), flow = stack(fg.tiles, fg.w, fg.h, { mip: false, raw: true });
-    v.tex = [base, blur, base, ...ms]; v.flow = flow;
-    v.cpu = [m0, m1, m2].map(im => pixelsOf(im));
-    v.wm = pixelsOf(wmI);
-  } else {
-    const names = [v.base, v.blur, v.orig || v.base, ...[0, 1, 2, 3].map(i => `${v.masks}_m${i}.png`), `${v.masks}_wm.png`];
-    const imgs = await Promise.all(names.map(loadImg));
-    v.tex = imgs.slice(0, 7).map((im, i) => stack([[im, 0, 0]], im.width, im.height, { raw: i >= 3 }));
-    v.flow = noFlow();
-    const one = document.createElement('canvas'); one.width = one.height = 1;
-    v.plateTex = tex2D(one);                         // kein eigener Hintergrund: außen nur die Seitenfarbe
-    v.plate = [0, 0, v.w, v.h];
-    v.cpu = imgs.slice(3, 6).map(im => pixelsOf(im));
-    v.wm = pixelsOf(imgs[7]);
+/* Kachelbogen einer Stufe: Bilder first … in Helligkeit und Farbe zerlegen */
+function splitSheet(img, first) {
+  const { w, h, cols } = M, cnt = Math.min(cols, M.n - first % M.n);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, null); gl.bindTexture(gl.TEXTURE_2D, srcTex);
+  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
+  texParams(gl.TEXTURE_2D, gl.LINEAR);
+  gl.useProgram(split.p);
+  gl.uniform1i(split.U.uSrc, 0); gl.uniform2f(split.U.uSrcSize, img.width, img.height);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  for (let i = 0; i < cnt; i++) {
+    gl.uniform2f(split.U.uOrg, (i % cols) * w, Math.floor(i / cols) * h);
+    for (const [t, mode, tw, th] of [[T.Y, 0, w, h], [T.C, 1, w / 2, h / 2]]) {
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, t, 0, first + i);
+      gl.viewport(0, 0, tw, th); gl.uniform1f(split.U.uMode, mode);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
   }
-  v.disp = Array.from({ length: v.n }, () => new Float32Array(v.dw * v.dh * 2));
-  v.thick = new Array(v.n).fill(null);
-  v.dispVer = new Array(v.n).fill(0);
-  v.fields = new Array(v.n).fill(null);
-  v.dispTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, v.dispTex);
-  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RG16F, v.dw, v.dh, v.n);
-  for (let i = 0; i < v.n; i++) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, v.dw, v.dh, 1, gl.RG, gl.FLOAT, v.disp[i]);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  v.ready = true;
-  return v;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.useProgram(main.p);
+}
+async function loadStage(s) {
+  const sheets = Math.ceil(M.n / M.cols);
+  const jobs = [];
+  for (let i = 0; i < sheets; i++) jobs.push(loadImg(`s${s}_${i}.webp`, false).then(im => { splitSheet(im, (s - 1) * M.n + i * M.cols); im.close(); }));
+  const xi = XSTAGE.indexOf(s);
+  if (xi >= 0) jobs.push(loadImg(`x${s}.webp`, true).then(im => { sheetInto(T.X, im, xi * M.n, M.n, M.cols, M.xw * 2, M.xh); im.close(); }));
+  jobs.push(loadImg(`a${s}.webp`, true).then(im => { sheetInto(T.A, im, (s - 1) * M.n, M.n, M.cols, M.mw, M.mh, 2 * M.mw, M.mw); im.close(); }));
+  if (xi >= 0) jobs.push(loadImg(`k${s}.webp`, true).then(im => { sheetInto(T.K, im, (s - 1) * M.n, M.n, M.cols, M.mw, M.mh); im.close(); }));
+  await Promise.all(jobs);
+  stageOn[s] = 1; dirty = true;
+  updateHint();
+}
+async function loadBase() {
+  M = await (await fetch('./assets/stufen.json?v=' + Date.now().toString(36).slice(0, 5), { cache: 'no-cache' })).json();
+  const max = gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS);
+  if (max < M.stages * M.n) throw new Error('Grafikkarte zu klein (' + max + ' Ebenen)');
+  initTextures();
+  const [m0, m1, m2, m3, fl] = await Promise.all(['m0.webp', 'm1.webp', 'm2.webp', 'm3.webp', 'turn.webp'].map(n => loadImg(n, true)));
+  const plate = await loadImg('plate.jpg', false);
+  T.M = [m0, m1, m2, m3].map(im => {
+    const t = arrayTex(gl.RGBA8, M.mw, M.mh, M.n, true);
+    sheetInto(t, im, 0, M.n, M.cols, M.mw, M.mh); gl.bindTexture(gl.TEXTURE_2D_ARRAY, t); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); return t;
+  });
+  T.F = arrayTex(gl.RGBA8, M.fw * 2, M.fh, M.n, false); sheetInto(T.F, fl, 0, M.n, M.cols, M.fw * 2, M.fh);
+  T.plate = tex2D(plate);
+  await loadStage(2);
 }
 
-/* ---------- Körper: Verformung und Definition aus den Reglern ----------
-   Jede Muskelgruppe wird aus ihrer eigenen Maske aufgebläht oder geschrumpft: Das Bild wird entlang des Gefälles der
-   weichgezeichneten Maske verschoben, der Umriss wandert nach außen bzw. innen. Körperfett bläht vor allem den Bauch.
-   Bei der Drehung wird das für jedes Bild einzeln berechnet, sobald es gebraucht wird. */
-const FAT_W = { Rumpf: 1, 'Po & Beinbeuger': 0.7, 'Rücken': 0.5, Brust: 0.35, Beine: 0.35, Bizeps: 0.25, Trizeps: 0.3, Schultern: 0.1, Waden: 0.1 };
-function blurGrid(a, s, DW, DH) {          // Gauß-Weichzeichner auf dem Verformungsraster (s in Rasterzellen)
-  const r = Math.max(1, Math.ceil(2.5 * s)), k = [];
-  let sum = 0; for (let i = -r; i <= r; i++) { const v = Math.exp(-i * i / (2 * s * s)); k.push(v); sum += v; }
-  const t = new Float32Array(DW * DH), o = new Float32Array(DW * DH);
-  for (let j = 0; j < DH; j++) for (let i = 0; i < DW; i++) {
-    let acc = 0; for (let q = -r; q <= r; q++) acc += a[j * DW + clamp(i + q, 0, DW - 1)] * k[q + r];
-    t[j * DW + i] = acc / sum;
-  }
-  for (let j = 0; j < DH; j++) for (let i = 0; i < DW; i++) {
-    let acc = 0; for (let q = -r; q <= r; q++) acc += t[clamp(j + q, 0, DH - 1) * DW + i] * k[q + r];
-    o[j * DW + i] = acc / sum;
-  }
-  return o;
+/* ---------- Körper aus den Reglern ---------- */
+// Muskelstufe 0 … 1 (0,6 = Stufe 2), je Gruppe verschoben; Fett: Anteil Stufe 5 (wenig) bzw. Stufe 4 (viel)
+const musLevel = () => state.muscle / 100;
+const groupOff = () => GROUPS.map(g => (state.groups[g] - DEF.group) / 100 * GROUP_SPAN);
+function fatW() { const f = (state.fat - DEF.fat) / DEF.fat; return f < 0 ? [-f, 0] : [0, f]; }
+/* Benötigte Stufen erst dann laden, wenn ein Regler sie braucht (Stufe 2 ist immer da) */
+const pending = {};
+function need(s) {
+  if (stageOn[s] || pending[s]) return;
+  pending[s] = loadStage(s).catch(e => { console.error(e); delete pending[s]; });
+  updateHint();
 }
-function gradField(B, DW, DH) {            // Gefälle, auf 1 normiert (zeigt ins Innere der Gruppe)
-  const f = new Float32Array(DW * DH * 2); let mx = 1e-6;
-  for (let j = 0; j < DH; j++) for (let i = 0; i < DW; i++) {
-    const gx = (B[j * DW + Math.min(i + 1, DW - 1)] - B[j * DW + Math.max(i - 1, 0)]) / 2;
-    const gy = (B[Math.min(j + 1, DH - 1) * DW + i] - B[Math.max(j - 1, 0) * DW + i]) / 2;
-    f[(j * DW + i) * 2] = gx; f[(j * DW + i) * 2 + 1] = gy; mx = Math.max(mx, Math.hypot(gx, gy));
-  }
-  for (let n = 0; n < f.length; n++) f[n] /= mx;
-  return f;
+function needed() {
+  const L = musLevel(), off = groupOff(), lo = Math.min(...off), hi = Math.max(...off);
+  if (L + lo < 0.6 - 1e-6) need(1);
+  if (L + hi > 0.6 + 1e-6) need(3);
+  const [f5, f4] = fatW();
+  if (f5 > 0) need(5);
+  if (f4 > 0) need(4);
 }
-function wmTile(v, k, t, c) {               // Kachel t, Kanal c der Verformungsmasken von Bild k (werkzeug/masken.py, drehen.py)
-  const { dw: DW, dh: DH } = v, { w, d: px } = v.wm, a = new Float32Array(DW * DH);
-  const ox = ((k % v.cols) * v.wmT + t) * DW, oy = Math.floor(k / v.cols) * DH;
-  for (let j = 0; j < DH; j++) for (let i = 0; i < DW; i++) a[j * DW + i] = px[((oy + j) * w + ox + i) * 4 + c] / 255;
-  return a;
-}
-const groupMasks = (v, k) => GROUPS.map((_, g) => wmTile(v, k, Math.floor(g / 3), g % 3));
-// Dicke je Gruppe = Fläche / Umfang (beim Kreis der halbe Radius, beim Streifen die halbe Breite), in Rasterzellen
-function thickOf(v, k, G) {
-  if (v.thick[k]) return v.thick[k];
-  const { dw: DW, dh: DH } = v; G = G || groupMasks(v, k);
-  return (v.thick[k] = G.map(a => {
-    let area = 0, per = 0;
-    for (let j = 1; j < DH - 1; j++) for (let i = 1; i < DW - 1; i++) {
-      const n = j * DW + i; area += a[n];
-      per += Math.hypot((a[n + 1] - a[n - 1]) / 2, (a[n + DW] - a[n - DW]) / 2);
-    }
-    return area > 2 ? area / Math.max(per, 1) : 0;
-  }));
-}
-function prepFields(v, k) {
-  const { dw: DW, dh: DH } = v, cs = v.w / DW;          // cs: Bildpixel je Rasterzelle
-  const G = groupMasks(v, k), own = thickOf(v, k, G);
-  // Bei der Drehung die Dicke über die Nachbarbilder mitteln, damit die Muskeln beim Drehen nicht pumpen
-  const thick = own.map((t0, g) => {
-    if (!t0 || v.n < 5) return t0;
-    let s = 0, n = 0;
-    for (let d = -2; d <= 2; d++) { const t = thickOf(v, mod(k + d, v.n))[g]; if (t) { s += t; n++; } }
-    return Math.min(t0 * 1.5, s / n);
-  });
-  const fields = G.map((a, g) => thick[g] ? { f: gradField(blurGrid(a, clamp(thick[g], 0.8, 6), DW, DH), DW, DH), t: thick[g] * cs } : null);
-  const F = new Float32Array(DW * DH);
-  GROUPS.forEach((g, gi) => { const wt = FAT_W[g] || 0; if (wt) for (let n = 0; n < F.length; n++) F[n] += wt * G[gi][n]; });
-  const tr = thick[8] || 4;
-  // Geschützte Haut (Kopf, Hals, Hände, Füße): dort keine Verschiebung, Muskeln wachsen nicht darüber
-  let keep = null;
-  if (v.wmT > 3) { const P = blurGrid(wmTile(v, k, 3, 0), 1.2, DW, DH); keep = P.map(p => 1 - clamp(p * 1.6, 0, 1)); }
-  return (v.fields[k] = { groups: fields, keep, fat: { f: gradField(blurGrid(F, clamp(1.6 * tr, 2, 10), DW, DH), DW, DH), t: tr * cs } });
-}
-const muscleSize = () => state.muscle >= DEF.muscle ? (state.muscle - DEF.muscle) / (100 - DEF.muscle) : (state.muscle - DEF.muscle) / DEF.muscle;
-function groupSize(gi) { return clamp(0.6 * muscleSize() + 0.6 * (state.groups[GROUPS[gi]] - DEF.group) / 50, -1, 1); }
-function fatAmount() { return state.fat >= DEF.fat ? (state.fat - DEF.fat) / (100 - DEF.fat) : (state.fat - DEF.fat) / DEF.fat * 0.6; }
-const WARP = { muscle: 0.85, fat: 1.1 };   // Stärke: Verschiebung am Rand in Vielfachen der Dicke
-const GROW = [1, 0.8, 1, 1, 1, 1, 0.9, 1, 0.35];   // je Gruppe; der Bauch wird mit mehr Muskeln kaum breiter
-function updateWarp(v, k) {                // Verformung für Bild k, nur wenn sich die Regler seit dem letzten Mal geändert haben
-  if (!v.ready || v.dispVer[k] === bodyVer) return;
-  const fl = v.fields[k] || prepFields(v, k), d = v.disp[k]; d.fill(0);
-  const add = (f, amp) => {
-    if (!f || Math.abs(amp) < 0.05) return;
-    const a = f.f; for (let n = 0; n < a.length; n += 2) { d[n] -= amp * a[n] / v.w; d[n + 1] -= amp * a[n + 1] / v.h; }
-  };
-  fl.groups.forEach((f, gi) => f && add(f, groupSize(gi) * WARP.muscle * GROW[gi] * f.t));
-  add(fl.fat, fatAmount() * WARP.fat * fl.fat.t);
-  if (fl.keep) for (let n = 0; n < fl.keep.length; n++) { d[2 * n] *= fl.keep[n]; d[2 * n + 1] *= fl.keep[n]; }
-  gl.bindTexture(gl.TEXTURE_2D_ARRAY, v.dispTex);
-  gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, k, v.dw, v.dh, 1, gl.RG, gl.FLOAT, d);
-  v.dispVer[k] = bodyVer;
-}
-// Stärke der Muskelzeichnung (1 = wie im Video): Muskelmasse 0 fast glatt, 100 fast doppelt so tief; Körperfett
-// verwischt sie, wenig Fett schärft sie. Jede Gruppe lässt sich darüber hinaus um ±0,6 verstellen.
-function defLevel() {
-  const m = state.muscle, dm = m <= DEF.muscle ? 0.15 + 0.85 * m / DEF.muscle : 1 + 0.9 * (m - DEF.muscle) / (100 - DEF.muscle);
-  return dm * clamp(1 - 1.6 * (state.fat - DEF.fat) / 100, 0.25, 1.3);
-}
-function gains() {
-  const per = GROUPS.map(g => (state.groups[g] - DEF.group) / 50 * 0.6);
-  per[8] -= Math.max(0, fatAmount()) * 0.8;        // Bauch verliert mit Körperfett zuerst die Zeichnung
-  return { base: defLevel(), per };
-}
-function applyBody() { bodyVer++; dirty = true; }
-// Verformungsfelder der Drehbilder nach dem Laden nach und nach vorbereiten, damit das erste Drehen nicht ruckelt
-function warmFields(v) {
-  let k = 0;
-  const step = () => {
-    if (!v.ready) return;
-    const t0 = performance.now();
-    while (k < v.n && performance.now() - t0 < 8) { if (!v.fields[k]) prepFields(v, k); k++; }
-    if (k < v.n) setTimeout(step, 16);
-  };
-  setTimeout(step, 200);
+const hint = document.getElementById('hint');
+function updateHint() { if (hint) hint.hidden = !Object.keys(pending).some(s => !stageOn[s]); }
+function applyBody() { needed(); dirty = true; }
+// Im Hintergrund nach und nach alle Stufen laden, damit die Regler später sofort reagieren
+function preloadAll() {
+  let i = 0; const order = [3, 1, 4, 5];
+  const next = () => { if (i >= order.length) return; const s = order[i++]; need(s); (pending[s] || Promise.resolve()).then(() => setTimeout(next, 150)); };
+  setTimeout(next, 400);
 }
 
 /* ---------- Kamera: Bildausschnitt, Zoom, Verschieben ---------- */
@@ -353,22 +410,23 @@ function area() {
   return { x0: 10, y0: top, x1: right - 10, y1: Math.max(top + 100, bottom) };
 }
 const cam = { cx: 0, cy: 0, z: 1, tcx: 0, tcy: 0, tz: 1 };
+const FOCUS = () => (M ? M.focus : [0, 0, 384, 720]);
 function fitScale(A, F) { return Math.min((A.x1 - A.x0) / (F[2] - F[0]), (A.y1 - A.y0) / (F[3] - F[1])); }
 function clampCam(c, A) {
-  const F = VIEWS[state.view].focus, s = fitScale(A, F) * c.z;
+  const F = FOCUS(), s = fitScale(A, F) * c.z;
   const hw = (A.x1 - A.x0) / 2 / s, hh = (A.y1 - A.y0) / 2 / s;
   const mx = (F[0] + F[2]) / 2, my = (F[1] + F[3]) / 2;
   c.cx = F[2] - F[0] > 2 * hw ? clamp(c.cx, F[0] + hw, F[2] - hw) : mx;
   c.cy = F[3] - F[1] > 2 * hh ? clamp(c.cy, F[1] + hh, F[3] - hh) : my;
 }
 function resetCam(instant) {
-  const F = VIEWS[state.view].focus;
+  const F = FOCUS();
   cam.tcx = (F[0] + F[2]) / 2; cam.tcy = (F[1] + F[3]) / 2; cam.tz = 1;
   if (instant) { cam.cx = cam.tcx; cam.cy = cam.tcy; cam.z = 1; }
   dirty = true;
 }
 function screenMap(c = cam) {     // Bildpixel -> CSS-Pixel
-  const A = area(), F = VIEWS[state.view].focus, s = fitScale(A, F) * c.z;
+  const A = area(), F = FOCUS(), s = fitScale(A, F) * c.z;
   return { s, ax: (A.x0 + A.x1) / 2, ay: (A.y0 + A.y1) / 2, cx: c.cx, cy: c.cy, A };
 }
 const toImage = (x, y, m = screenMap()) => [(x - m.ax) / m.s + m.cx, (y - m.ay) / m.s + m.cy];
@@ -390,15 +448,16 @@ function panBy(dx, dy) {
 
 /* ---------- Drehen ----------
    Waagerecht ziehen dreht den Avatar (nicht gezoomt). Nach dem Loslassen läuft die Drehung aus und rastet auf dem
-   nächsten ganzen Bild ein; nur dort sind Masken und Antippen ganz genau. */
+   nächsten ganzen Bild ein; dort zeigt jede Stufe ein unverändertes Videobild. */
 const PX_PER_FRAME = 4.5;                  // CSS-Pixel Fingerweg je Bild (3,75°)
+const NF = () => (M ? M.n : 96);
 function turnTo(k) {                       // auf kürzestem Weg zu Bild k drehen
-  const n = VIEWS.turn.n; turn.vel = 0;
+  const n = NF(); turn.vel = 0;
   turn.target = turn.ang + ((((k - turn.ang) % n) + 1.5 * n) % n - n / 2);
   dirty = true;
 }
 function stepTurn(dt) {
-  const n = VIEWS.turn.n;
+  const n = NF();
   if (turn.drag) return false;
   if (turn.target !== null) {
     const d = turn.target - turn.ang;
@@ -413,13 +472,11 @@ function stepTurn(dt) {
   if (turn.ang !== Math.round(turn.ang)) { turn.target = Math.round(turn.ang); return true; }
   return false;
 }
-function frameOf() {                        // aktuelles Bild für Masken und Antippen
-  return state.view === 'turn' ? mod(Math.round(turn.ang), VIEWS.turn.n) : 0;
-}
+const frameOf = () => mod(Math.round(turn.ang), NF());
 
 /* ---------- Antippen, Ziehen, Zoomen ---------- */
 const pts = new Map();
-let gesture = null, lastTap = 0;
+let gesture = null, lastTap = 0, ready = false;
 canvas.addEventListener('pointerdown', e => {
   canvas.setPointerCapture(e.pointerId);
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -445,7 +502,7 @@ canvas.addEventListener('pointermove', e => {
   const g = gesture; if (!g) return;
   if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 8) {
     g.moved = true;
-    g.mode = state.view === 'turn' && VIEWS.turn.ready && cam.tz < 1.05 ? 'turn' : 'pan';
+    g.mode = ready && cam.tz < 1.05 ? 'turn' : 'pan';
     if (g.mode === 'turn') { turn.drag = true; turn.target = null; turn.vel = 0; }
   }
   if (g.mode === 'turn') {
@@ -475,22 +532,24 @@ canvas.addEventListener('pointerup', up);
 canvas.addEventListener('pointercancel', up);
 canvas.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
 
+/* Antippen: Dieselbe Rechnung wie beim Zeichnen, nur für einen Bildpunkt (Masken nach der Ausrichtung zwischen den
+   Stufen). So trifft das Antippen bei jeder Reglerstellung genau das, was leuchten würde. */
+let pickFb = null, pickTex = null;
 function groupAt(x, y) {
-  const v = VIEWS[state.view]; if (!v.ready) return null;
+  if (!ready) return null;
+  if (!pickFb) {
+    pickTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, pickTex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 1);
+    pickFb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, pickFb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, pickTex, 0);
+  }
   const k = frameOf();
-  let [ix, iy] = toImage(x, y);
-  const IW = v.w, IH = v.h;
-  if (ix < 0 || iy < 0 || ix >= IW || iy >= IH) return null;
-  const i = clamp(Math.floor(ix / IW * v.dw), 0, v.dw - 1), j = clamp(Math.floor(iy / IH * v.dh), 0, v.dh - 1);
-  updateWarp(v, k);
-  ix -= v.disp[k][(j * v.dw + i) * 2] * IW; iy -= v.disp[k][(j * v.dw + i) * 2 + 1] * IH;
-  const { w, h } = v.cpu[0], rows = Math.ceil(v.n / v.cols), tw = w / v.cols, th = h / rows;
-  const mx = clamp(Math.floor(ix / IW * tw), 0, tw - 1) + (k % v.cols) * tw;
-  const my = clamp(Math.floor(iy / IH * th), 0, th - 1) + Math.floor(k / v.cols) * th, o = (my * w + mx) * 4;
-  const vals = [];
-  for (const c of v.cpu) vals.push(c.d[o] / 255, c.d[o + 1] / 255, c.d[o + 2] / 255);
-  const best = vals.indexOf(Math.max(...vals));
-  return vals[best] > 0.45 ? GROUPS[best] : null;
+  draw({ la: k, lb: k, t: 0, pick: [x * dpr, canvas.height - y * dpr] });
+  const px = new Uint8Array(4);
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  dirty = true;
+  return px[0] > 0 && px[1] > 0.45 * 255 ? GROUPS[px[0] - 1] : null;
 }
 const tip = document.getElementById('tip');
 function select(g) {
@@ -508,33 +567,16 @@ function setEx(ex) {
   document.querySelectorAll('[data-ex]').forEach(b => b.classList.toggle('on', b.dataset.ex === ex));
 }
 document.querySelectorAll('[data-ex]').forEach(b => b.addEventListener('click', () => setEx(b.dataset.ex)));
-// Knöpfe: Vorne/Schräg/Seite/Hinten drehen den Avatar dorthin, Bank wechselt zum Bankdrückbild
+// Knöpfe: Vorne/Schräg/Seite/Hinten drehen den Avatar dorthin
 function markView() {
-  const marks = VIEWS.turn.marks, k = frameOf();
-  document.querySelectorAll('[data-view]').forEach(x => x.classList.toggle('on',
-    state.view === 'bench' ? x.dataset.view === 'bench' : marks[x.dataset.view] === k));
-}
-let switching = false;
-function showView(key, then) {
-  if (key === state.view) { then && then(); markView(); return; }
-  if (switching) return;
-  switching = true;
-  canvas.classList.add('fade');
-  setTimeout(async () => {
-    try {
-      if (!VIEWS[key].ready) await (VIEWS[key].loading || (VIEWS[key].loading = loadView(key)));
-      if (!VIEWS[key].ready) { VIEWS[key].loading = null; throw new Error('Ansicht ' + key + ' nicht geladen'); }
-    }
-    catch (e) { console.error(e); switching = false; canvas.classList.remove('fade'); return; }
-    state.view = key; then && then(); select(state.sel); resetCam(true); markView(); dirty = true;
-    switching = false; requestAnimationFrame(() => canvas.classList.remove('fade'));
-  }, 180);
+  if (!M) return;
+  const k = frameOf();
+  document.querySelectorAll('[data-view]').forEach(x => x.classList.toggle('on', M.marks[x.dataset.view] === k));
 }
 function setView(key) {
-  if (key === 'bench' || key === 'turn') return showView(key);
-  const k = VIEWS.turn.marks[key]; if (k === undefined) return;
-  if (state.view === 'turn') { turnTo(k); document.querySelectorAll('[data-view]').forEach(x => x.classList.toggle('on', x.dataset.view === key)); }
-  else showView('turn', () => { turn.ang = k; turn.target = null; turn.vel = 0; });
+  if (!M) return;
+  const k = M.marks[key]; if (k === undefined) return;
+  turnTo(k); document.querySelectorAll('[data-view]').forEach(x => x.classList.toggle('on', x.dataset.view === key));
 }
 document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
 // Auf dem Handy startet das Bedienfeld eingeklappt: sichtbar bleiben Ansicht und Übungen
@@ -563,10 +605,11 @@ for (const g of GROUPS) {
   gwrap.appendChild(l);
   updaters.push(bindSlider(l.querySelector('input'), l.querySelector('b'), () => state.groups[g], v => { state.groups[g] = v; }));
 }
-document.getElementById('reset').addEventListener('click', () => {
+function resetAll() {
   state.muscle = DEF.muscle; state.fat = DEF.fat; for (const g of GROUPS) state.groups[g] = DEF.group;
-  updaters.forEach(u => u()); applyBody(); setEx(''); select(null); resetCam(false);
-});
+  updaters.forEach(u => u()); applyBody();
+}
+document.getElementById('reset').addEventListener('click', () => { resetAll(); setEx(''); select(null); resetCam(false); });
 
 /* ---------- Zeichnen ---------- */
 function resize() {
@@ -576,11 +619,44 @@ function resize() {
 }
 addEventListener('resize', resize);
 const v3 = (arr, i) => [arr[i], arr[i + 1], arr[i + 2]];
+function draw({ la, lb, t, now = performance.now(), pick = null }) {
+  const m = screenMap();
+  if (pick) { gl.bindFramebuffer(gl.FRAMEBUFFER, pickFb); gl.viewport(0, 0, 1, 1); }
+  else gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.useProgram(main.p);
+  [T.Y, T.C, T.X, ...T.M, T.F].forEach((tx, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tx); });
+  gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, T.plate);
+  gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D_ARRAY, T.A);
+  gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D_ARRAY, T.K);
+  gl.uniform1f(U.uPickMode, pick ? 1 : 0); gl.uniform2f(U.uPick, ...(pick || [0, 0]));
+  gl.uniform4f(U.uPlateR, ...M.plate);
+  gl.uniform1f(U.uLa, la); gl.uniform1f(U.uLb, lb); gl.uniform1f(U.uT, t);
+  gl.uniform1f(U.uN, M.n); gl.uniform1f(U.uXS, M.xs); gl.uniform1f(U.uFS, M.fs);
+  gl.uniform2f(U.uRes, canvas.width, canvas.height);
+  gl.uniform2f(U.uImg, M.w, M.h);
+  gl.uniform2f(U.uAImg, M.mw, M.mh); gl.uniform1f(U.uSK, M.sk || 6);
+  gl.uniform1f(U.uFade, 0.063 * M.h);
+  gl.uniform1f(U.uScale, m.s * dpr);
+  gl.uniform2f(U.uOff, (m.ax - m.cx * m.s) * dpr, (m.ay - m.cy * m.s) * dpr);
+  gl.uniform4f(U.uOn, stageOn[1], stageOn[3], stageOn[4], stageOn[5]);
+  gl.uniform1f(U.uMus, musLevel());
+  const go = groupOff();
+  gl.uniform3f(U.uGoA, ...v3(go, 0)); gl.uniform3f(U.uGoB, ...v3(go, 3)); gl.uniform3f(U.uGoC, ...v3(go, 6));
+  gl.uniform2f(U.uFat, ...fatW());
+  // Leuchten je Übung und für den angetippten Muskel (gleiches Rot), pulsiert leicht
+  const ex = EXERCISES[state.ex];
+  const pulse = 0.82 + 0.18 * Math.sin(now / 1000 * 2.6);
+  const gw = GROUPS.map(g => (ex && ex.w[g] || 0) * glowK);
+  if (selShown) { const i = GROUPS.indexOf(selShown); gw[i] = Math.max(gw[i], selK); }
+  for (let i = 0; i < gw.length; i++) gw[i] *= pulse;
+  gl.uniform3f(U.uGlowA, ...v3(gw, 0)); gl.uniform3f(U.uGlowB, ...v3(gw, 3)); gl.uniform3f(U.uGlowC, ...v3(gw, 6));
+  gl.uniform1f(U.uHalo, 0.75);
+  gl.uniform3f(U.uBg, ...BG);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  const v = VIEWS[state.view];
-  const ex = EXERCISES[state.ex];
-  const gT = ex ? 1 : 0, sT = state.sel ? 1 : 0;
+  const gT = state.ex ? 1 : 0, sT = state.sel ? 1 : 0;
   if (state.sel) selShown = state.sel;
   let anim = Math.abs(gT - glowK) > 0.002 || Math.abs(sT - selK) > 0.002 || glowK > 0.002 || selK > 0.002;
   glowK += (gT - glowK) * Math.min(1, dt * 5);
@@ -589,62 +665,43 @@ function frame(now) {
   if (Math.abs(cam.tcx - cam.cx) + Math.abs(cam.tcy - cam.cy) > 0.05 || Math.abs(cam.tz - cam.z) > 1e-4) {
     cam.cx += (cam.tcx - cam.cx) * k; cam.cy += (cam.tcy - cam.cy) * k; cam.z += (cam.tz - cam.z) * k; anim = true;
   }
-  if (state.view === 'turn' && stepTurn(dt)) anim = true;
-  if (v.ready && (dirty || anim)) {
+  if (ready && stepTurn(dt)) anim = true;
+  if (ready && (dirty || anim)) {
     dirty = false;
     // Drehbilder: A = abgerundetes Bild, B = nächstes, t = Anteil dazwischen
-    let la = 0, lb = 0, t = 0;
-    if (state.view === 'turn') {
-      const a = Math.floor(turn.ang); t = turn.ang - a; la = mod(a, v.n);
-      if (t > 0.999) { la = mod(a + 1, v.n); t = 0; } else if (t < 1e-3) t = 0;
-      lb = t ? mod(la + 1, v.n) : la;
-    }
-    updateWarp(v, la); if (lb !== la) updateWarp(v, lb);
-    const m = screenMap();
-    gl.viewport(0, 0, canvas.width, canvas.height);
-    [...v.tex, v.dispTex, v.flow].forEach((tx, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tx); });
-    gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D, v.plateTex);
-    gl.uniform4f(U.uPlateR, ...v.plate);
-    gl.uniform1f(U.uLa, la); gl.uniform1f(U.uLb, lb); gl.uniform1f(U.uT, t);
-    gl.uniform2f(U.uRes, canvas.width, canvas.height);
-    gl.uniform2f(U.uImg, v.w, v.h);
-    gl.uniform1f(U.uFade, 0.063 * v.h);
-    gl.uniform1f(U.uScale, m.s * dpr);
-    gl.uniform2f(U.uOff, (m.ax - m.cx * m.s) * dpr, (m.ay - m.cy * m.s) * dpr);
-    const gn = gains();
-    gl.uniform1f(U.uGain, gn.base);
-    gl.uniform3f(U.uGainA, ...v3(gn.per, 0)); gl.uniform3f(U.uGainB, ...v3(gn.per, 3)); gl.uniform3f(U.uGainC, ...v3(gn.per, 6));
-    // Leuchten je Übung und für den angetippten Muskel (gleiches Rot), pulsiert leicht. Beim Bankdrücken in der
-    // Bank-Ansicht zeigt das Original-Bild von Gemini das Leuchten der Übung.
-    const pulse = 0.82 + 0.18 * Math.sin(now / 1000 * 2.6);
-    const gw = GROUPS.map(g => (ex && ex.w[g] || 0) * glowK);
-    let origK = 0;
-    if (v.orig && state.ex === 'bench') { origK = glowK * (0.86 + 0.14 * Math.sin(now / 1000 * 2.6)); for (const g of ['Brust', 'Trizeps', 'Schultern']) gw[GROUPS.indexOf(g)] = 0; }
-    if (selShown) { const i = GROUPS.indexOf(selShown); gw[i] = Math.max(gw[i], selK); }
-    for (let i = 0; i < gw.length; i++) gw[i] *= pulse;
-    gl.uniform3f(U.uGlowA, ...v3(gw, 0)); gl.uniform3f(U.uGlowB, ...v3(gw, 3)); gl.uniform3f(U.uGlowC, ...v3(gw, 6));
-    gl.uniform1f(U.uOrigK, origK);
-    gl.uniform1f(U.uHalo, 0.75);
-    gl.uniform3f(U.uBg, ...BG);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const n = M.n, a = Math.floor(turn.ang);
+    let t = turn.ang - a, la = mod(a, n);
+    if (t > 0.999) { la = mod(a + 1, n); t = 0; } else if (t < 1e-3) t = 0;
+    draw({ la, lb: t ? mod(la + 1, n) : la, t, now });
   }
   requestAnimationFrame(frame);
 }
 
 /* ---------- Start ---------- */
-resize(); resetCam(true); markView();
-(VIEWS.turn.loading = loadView('turn')).then(() => {
+resize();
+loadBase().then(() => {
+  ready = true; resetCam(true); markView();
   document.getElementById('load').classList.add('done');
   dirty = true; window.__avatarReady = true;
-  warmFields(VIEWS.turn);
-  VIEWS.bench.loading = loadView('bench').catch(e => { VIEWS.bench.loading = null; console.error(e); });   // im Hintergrund
+  applyBody(); preloadAll();
 }).catch(e => { loadTxt.textContent = 'Fehler beim Laden: ' + e.message; console.error(e); });
 requestAnimationFrame(frame);
 
 /* Testzugang für Prüfskripte */
-window.__lab = { state, turn, turnTo, setView, setEx, select, applyBody, groupAt, toImage, cam, resetCam, VIEWS, WARP, frameOf,
+window.__lab = {
+  state, turn, turnTo, setView, setEx, select, applyBody, groupAt, toImage, cam, resetCam, frameOf, stageOn,
+  get meta() { return M; },
+  set(o) {                                   // Regler setzen: { muscle, fat, groups: { Brust: 80, … } }
+    if (o.reset) { for (const g of GROUPS) state.groups[g] = DEF.group; state.muscle = DEF.muscle; state.fat = DEF.fat; }
+    if (o.muscle !== undefined) state.muscle = o.muscle;
+    if (o.fat !== undefined) state.fat = o.fat;
+    if (o.groups) Object.assign(state.groups, o.groups);
+    updaters.forEach(u => u()); applyBody();
+  },
+  loaded: () => Promise.all(Object.values(pending)).then(() => ({ ...stageOn })),
   setAngle: a => { turn.ang = a; turn.vel = 0; turn.target = null; turn.drag = false; dirty = true; markView(); },
-  toScreen: (x, y) => { const m = screenMap(); return [(x - m.cx) * m.s + m.ax, (y - m.cy) * m.s + m.ay]; } };
+  toScreen: (x, y) => { const m = screenMap(); return [(x - m.cx) * m.s + m.ax, (y - m.cy) * m.s + m.ay]; },
+};
 
 /* Offline: eigener Service Worker nur für diesen Ordner (Scope ./), unabhängig von der App */
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
