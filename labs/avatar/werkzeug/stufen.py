@@ -514,7 +514,7 @@ def cmd_masks():
             b = min([k for k in KI if k > t] or [KI[0] + N])
             w = (t - a) / (b - a)
             C = (1 - w) * carry(t, a % N) + w * carry(t, b % N)
-        G, sk, bd = finish(S[t], C, BD[t], plate, yy)
+        G, sk, bd = finish(S[t], C, BD[t], plate, yy, t)
         G_all.append(G); SK_all.append(sk); BD_all.append(bd)
     np.save(os.path.join(WORK, 'G.npy'), np.stack(G_all).astype(np.float16))
     np.save(os.path.join(WORK, 'SK.npy'), np.stack(SK_all).astype(np.float16))
@@ -522,16 +522,89 @@ def cmd_masks():
     print('Masken fertig')
 
 
-def finish(img, C, body0, plate, yy):
+WADEN, BRUST, RUMPF = GROUPS.index('Waden'), GROUPS.index('Brust'), GROUPS.index('Rumpf')
+
+
+def anatomy(img, lab, skin, t):
+    """Formen nach der Anatomie nachschärfen.
+    Waden: nur der Wadenmuskel (hintere Hälfte des Unterschenkels, obere zwei Drittel, unten zur Achillessehne hin
+    schmaler). Der Unterschenkel wird dafür zeilenweise als Zylinder gesehen: Aus der Lage im Querschnitt und dem
+    Drehwinkel folgt, ob eine Stelle vorne (Schienbein) oder hinten liegt. So passt es in jedem Winkel ohne Zeichnen.
+    Brust: Unterkante auf die Schattenlinie unter dem Brustmuskel; was darunter lag, gehört zum Rumpf."""
+    lab = lab.copy()
+    theta = np.deg2rad(t * 360.0 / N)
+    calf = (lab == WADEN) & skin
+    if calf.any():
+        rows = np.nonzero(calf.any(1))[0]
+        top, bot = rows.min(), rows.max()
+        keep = np.zeros_like(calf)
+        for y in rows:
+            xs = np.nonzero(calf[y])[0]
+            runs = np.split(xs, np.nonzero(np.diff(xs) > 2)[0] + 1)
+            f = (y - top) / max(bot - top, 1)
+            if f > 0.68 or f < 0.03:
+                continue
+            # oben zwei runde Köpfe, unten zur Achillessehne hin schmaler (nur noch die Mitte hinten)
+            lim = 32 + 118 * np.clip((f - 0.36) / 0.32, 0, 1) ** 1.5 + 70 * np.clip(1 - f / 0.14, 0, 1) ** 2
+            lim = np.deg2rad(min(lim, 179))
+            for r in runs:
+                if len(r) < 3:
+                    continue
+                u = (r - (r[0] + r[-1]) / 2) / max((r[-1] - r[0]) / 2, 1)
+                d = np.angle(np.exp(1j * (np.arcsin(np.clip(u, -1, 1)) - theta)))
+                keep[y, r[np.abs(d) > lim]] = True
+        keep = cv2.GaussianBlur(keep.astype(np.float32), (0, 0), 2.5) > 0.5     # runde Formen
+        lab[calf & ~keep] = 9
+    chest = (lab == BRUST) & skin
+    if chest.any() and ((lab == RUMPF) & skin).any():
+        lum = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32), (0, 0), 1.5)
+        gy = np.diff(lum, axis=0, append=lum[-1:])
+        cols = np.nonzero(chest.any(0))[0]
+        cut = np.full(W, -1.0)
+        for x in cols:
+            ys = np.nonzero(chest[:, x])[0]
+            b = ys.max()
+            if not ((lab[b + 1:b + 4, x] == RUMPF).any()):
+                continue                                        # unten grenzt kein Rumpf an (Seite, Arm)
+            lo, hi = max(ys.min() + 15, b - 24), b + 1
+            if hi - lo < 4:
+                continue
+            seg = gy[lo:hi, x]
+            if seg.min() < -2.5:
+                cut[x] = lo + int(np.argmin(seg)) + 1
+        ok = cut >= 0
+        if ok.sum() >= 6:
+            xs = np.nonzero(ok)[0]
+            line = np.interp(np.arange(W), xs, cut[ok])
+            line = nd.median_filter(line, size=11)
+            line = nd.gaussian_filter1d(line, 4.0)
+            yy = np.mgrid[0:H, 0:W][0]
+            span = np.zeros(W, bool)
+            span[xs.min():xs.max() + 1] = True
+            below = chest & (yy >= line[None, :]) & span[None, :]
+            lab[below] = RUMPF
+    return lab
+
+
+def finish(img, C, body0, plate, yy, t=0):
     # Shorts aus der Farbe, nahe der übertragenen Form (Hände davor sind hautwarm und fallen heraus)
     near = ((C[SH] > 0.5) | (nd.binary_dilation(C[SH] > 0.5, iterations=10) & nd.binary_dilation(body0, iterations=2))) & (yy > 270) & (yy < 470)
-    cc = nd.binary_opening(cloth_cand(img, plate) & near, np.ones((3, 3)))
+    # Stoff: dunkel (cloth_cand) oder hell-neutral im Körper (Etikett, Bund, Glanz)
+    f = cv2.GaussianBlur(img.astype(np.float32), (0, 0), 1.0)
+    neutral = (np.abs(f[..., 2] - f[..., 0]) < 12) & ((f[..., 1] + f[..., 0]) / 2 - f[..., 2] < 4) & (f.mean(-1) > 30) & (f.mean(-1) < 200)
+    cc = nd.binary_opening((cloth_cand(img, plate) | (neutral & nd.binary_dilation(body0, iterations=1) & ~skin_warm(img))) & near, np.ones((3, 3)))
     body = nd.binary_closing(body0 | cc, np.ones((5, 5)))
     shorts = nd.binary_closing(body & cc, np.ones((5, 5))) & body & ~skin_warm(img)
-    holes = nd.binary_fill_holes(shorts) & ~shorts & ~skin_warm(img)
+    # Löcher in den Shorts: Glanz, Etikett und Bund gehören zum Stoff; nur deutlich hautwarme Flächen (Hände)
+    # bleiben Haut
+    holes = nd.binary_fill_holes(shorts) & ~shorts
     lb, n = nd.label(holes)
     if n:
-        shorts = shorts | np.isin(lb, 1 + np.nonzero(nd.sum(holes, lb, range(1, n + 1)) < 200)[0])
+        f = img.astype(np.float32)
+        idx = np.arange(1, n + 1)
+        area = nd.sum(holes, lb, idx)
+        warm = nd.mean(f[..., 2] - f[..., 0], lb, idx)
+        shorts = shorts | np.isin(lb, idx[(area < 200) | (warm < 12)])
     lb, n = nd.label(shorts)
     if n > 1:
         shorts = np.isin(lb, 1 + np.nonzero(nd.sum(shorts, lb, range(1, n + 1)) >= 600)[0])
@@ -552,13 +625,20 @@ def finish(img, C, body0, plate, yy):
         band = (yy > rows.min() + 8) & (yy < rows.max() - 6)
         lab[skin & band] = 9
     cb, cp = cv2.GaussianBlur(C[BEINE], (0, 0), 1.5), cv2.GaussianBlur(C[PO], (0, 0), 1.5)
-    under = np.where((cb >= cp) & (cb > 0.35), BEINE, np.where(cp > 0.35, PO, -1))
+    under = np.where(cb >= cp, BEINE, PO)                         # jede Stelle der Shorts gehört zu Bein oder Po
+    lab = anatomy(img, lab, skin, t)
     G = np.zeros((9, H, W), np.float32)
     for g in range(9):
         m = (lab == g) & skin
         if g in (BEINE, PO):
             m = m | (shorts & (under == g))
         m = nd.binary_opening(m, np.ones((3, 3)))
+        if g == RUMPF and m.any():                                   # Bauch ist ein Stück, nichts am Arm
+            core = nd.binary_opening(m, np.ones((5, 5)))
+            lb, n = nd.label(core)
+            if n:
+                big = lb == 1 + int(np.argmax(nd.sum(core, lb, range(1, n + 1))))
+                m = m & nd.binary_dilation(big, iterations=3)
         lb, n = nd.label(m)
         if n > 1:
             sz = nd.sum(m, lb, range(1, n + 1))

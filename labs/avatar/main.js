@@ -170,14 +170,19 @@ vec3 body(float k, vec2 q, out vec2 p2) {
   }
   return mix(mixed, mix(cg, cb, a), clamp(max(wm, wf) * 5.0, 0.0, 1.0));   // ganz nahe an einer Stufe: Original
 }
-// Leuchtfarbe nach dem Vorbild des Gemini-Bankdrückbilds: Rot hochziehen (weich begrenzt), Grün/Blau leicht senken
-vec3 glowCol(vec3 c) {
-  float r = 1.0 - pow(1.0 - clamp(c.r * 1.12 + 0.03, 0.0, 1.0), 1.5);
-  return vec3(r, c.g * 0.74, c.b * 0.72);
+// Markierung nach dem Vorbild eines Gemini-Bilds (Muskel in kräftigem Rot, Form und Rillen bleiben sichtbar):
+// Helligkeit des Muskels samt verstärkter Feinzeichnung auf einen Verlauf von dunklem Blutrot zu hellem Orangerot
+// abbilden. l = Helligkeit, d = Feinzeichnung (Abweichung vom Mittel der Umgebung).
+vec3 glowCol(float l, float d) {
+  float v = clamp(l + 1.6 * d, 0.0, 1.0);                     // Helligkeit samt betonter Rillen
+  vec3 c = vec3(1.0, 0.17, 0.12) * clamp(0.12 + 1.08 * v, 0.0, 1.0);
+  return mix(c, vec3(1.0, 0.56, 0.46), smoothstep(0.72, 1.0, v));   // Glanzlichter werden hell orangerot
 }
+float TW;                                   // Gewicht des Nachbarwinkels (geschärft, siehe main)
 vec4 MK(sampler2DArray t, vec2 pa, vec2 pb, float lod) {
-  return mix(textureLod(t, vec3(pa, uLa), lod), textureLod(t, vec3(pb, uLb), lod), uT);
+  return mix(textureLod(t, vec3(pa, uLa), lod), textureLod(t, vec3(pb, uLb), lod), TW);
 }
+float lumAt(float layer, vec2 p) { return texture(uY, vec3(p, layer)).r; }
 void main() {
   vec2 fc = uPickMode > 0.5 ? uPick : gl_FragCoord.xy;
   vec2 px = vec2(fc.x, uRes.y - fc.y);
@@ -191,9 +196,13 @@ void main() {
     vec2 fba = (texture(uF, vec3(fu + vec2(0.5, 0.0), uLa)).xy * 255.0 - 128.0) * uFS / uImg;
     qa = q + uT * fba; qb = q + (1.0 - uT) * fab;
   }
+  // Zwischen zwei Winkeln: beide Bilder per Fluss zueinander geschoben, die Farbe wechselt aber rasch in der Mitte
+  // statt halb überzublenden (sonst scheinen verdeckte Teile wie der hintere Rücken doppelt durch)
+  TW = smoothstep(0.4, 0.6, uT);
   vec2 pa, pb = vec2(0.0);
-  vec3 col = body(uLa, qa, pa);
-  if (uT > 0.0) col = mix(col, body(uLb, qb, pb), uT); else pb = pa;
+  vec3 col = TW < 1.0 ? body(uLa, qa, pa) : vec3(0.0);
+  if (TW > 0.0) { vec3 cB = body(uLb, qb, pb); col = TW < 1.0 ? mix(col, cB, TW) : cB; if (TW >= 1.0) pa = pb; }
+  else pb = pa;
   vec3 a = MK(uM0, pa, pb, 0.0).rgb, b = MK(uM1, pa, pb, 0.0).rgb, c = MK(uM2, pa, pb, 0.0).rgb;
   if (uPickMode > 0.5) {               // Antippen: stärkste Gruppe an dieser Stelle
     float v[9] = float[9](a.r, a.g, a.b, b.r, b.g, b.b, c.r, c.g, c.b);
@@ -203,18 +212,28 @@ void main() {
   }
   col = clamp(col, 0.0, 1.0);
   vec2 sk = MK(uM3, pa, pb, 0.0).rg;
-  float skin = sk.r;
-  float gw = clamp(dot(a, uGlowA) + dot(b, uGlowB) + dot(c, uGlowC), 0.0, 1.0) * skin;
-  col = mix(col, glowCol(col), gw);
-  // Durch die Shorts: Oberschenkel und Po scheinen weich rot durch den dunklen Stoff, Falten fangen etwas mehr Licht
-  float cloth = clamp(sk.g - skin, 0.0, 1.0);
-  float gs = clamp(dot(MK(uM0, pa, pb, 1.5).rgb, uGlowA) + dot(MK(uM1, pa, pb, 1.5).rgb, uGlowB) + dot(MK(uM2, pa, pb, 1.5).rgb, uGlowC), 0.0, 1.0) * cloth;
-  col += vec3(0.78, 0.08, 0.05) * gs * (0.26 + 2.2 * dot(col, vec3(0.3, 0.55, 0.15)));
-  vec3 ha = 0.5 * (MK(uM0, pa, pb, 3.5).rgb + MK(uM0, pa, pb, 5.0).rgb);
-  vec3 hb = 0.5 * (MK(uM1, pa, pb, 3.5).rgb + MK(uM1, pa, pb, 5.0).rgb);
-  vec3 hc = 0.5 * (MK(uM2, pa, pb, 3.5).rgb + MK(uM2, pa, pb, 5.0).rgb);
-  float halo = clamp(dot(ha, uGlowA) + dot(hb, uGlowB) + dot(hc, uGlowC), 0.0, 1.0);
-  col += vec3(0.62, 0.07, 0.04) * halo * uHalo * (1.0 - 0.85 * skin) * (1.0 - 0.75 * cloth);   // Schein vor allem neben dem Körper
+  float skin = sk.r, cloth = clamp(sk.g - skin, 0.0, 1.0);
+  float gm = clamp(dot(a, uGlowA) + dot(b, uGlowB) + dot(c, uGlowC), 0.0, 1.0);
+  if (dot(uGlowA, vec3(1.0)) + dot(uGlowB, vec3(1.0)) + dot(uGlowC, vec3(1.0)) > 0.0) {
+    // klare Kante an der Muskelgrenze; die Stärke (Übung, Ein- und Ausblenden) wirkt nur auf die Farbe
+    float gp = clamp(dot(a, step(0.001, uGlowA)) + dot(b, step(0.001, uGlowB)) + dot(c, step(0.001, uGlowC)), 0.0, 1.0);
+    float g = smoothstep(0.3, 0.7, gp) * clamp(gm / max(gp, 1e-3), 0.0, 1.0);
+    // Muskel: Helligkeit und Feinzeichnung aus dem Bild (Mittel aus vier Nachbarpunkten im Abstand von 3 px)
+    float l = dot(col, vec3(0.299, 0.587, 0.114));
+    vec2 h = 3.0 / uImg, pl = TW < 0.5 ? pa : pb;
+    float Ll = TW < 0.5 ? uN + uLa : uN + uLb;
+    float mean = 0.25 * (lumAt(Ll, pl + vec2(h.x, 0.0)) + lumAt(Ll, pl - vec2(h.x, 0.0)) + lumAt(Ll, pl + vec2(0.0, h.y)) + lumAt(Ll, pl - vec2(0.0, h.y)));
+    float onSkin = g * skin;
+    col = mix(col, glowCol(l, l - mean), 0.92 * onSkin);
+    // Unter den Shorts: der Stoff färbt sich dunkelrot, Falten und Glanz glimmen etwas heller
+    float gc = g * cloth;
+    col = mix(col, col * vec3(1.7, 0.42, 0.38) + vec3(0.13, 0.008, 0.006) + vec3(0.3, 0.04, 0.03) * min(max(l - 0.12, 0.0), 0.2), 0.85 * gc);
+    // schmaler Schein über die Muskelgrenze hinaus (weich gelesene Maske minus scharfe)
+    vec3 ha = MK(uM0, pa, pb, 1.8).rgb, hb = MK(uM1, pa, pb, 1.8).rgb, hc = MK(uM2, pa, pb, 1.8).rgb;
+    float soft = clamp(dot(ha, uGlowA) + dot(hb, uGlowB) + dot(hc, uGlowC), 0.0, 1.0);
+    float ring = clamp(soft * 1.6 - gm, 0.0, 1.0) * (1.0 - 0.6 * cloth) * (1.0 - g);
+    col += vec3(0.55, 0.06, 0.04) * ring * uHalo;
+  }
   // Außerhalb des Bildausschnitts der ruhende Studiohintergrund, zum Rand hin in die Seitenfarbe
   vec2 e = min(ip, uImg - ip), pp = ip + uPlateR.xy, pe = min(pp, uPlateR.zw - pp);
   vec3 outc = texture(uPlate, pp / uPlateR.zw).rgb;
@@ -507,7 +526,7 @@ canvas.addEventListener('pointermove', e => {
   }
   if (g.mode === 'turn') {
     turn.ang -= dx / PX_PER_FRAME;          // nach links ziehen: Vorderseite wandert nach links
-    const now = performance.now(); g.hist.push([now, turn.ang]);
+    const now = performance.now(); g.hist.push([now, turn.ang]); turn.lastMove = now;
     while (g.hist.length > 2 && now - g.hist[0][0] > 90) g.hist.shift();
     dirty = true;
   } else if (g.mode === 'pan') panBy(dx, dy);
@@ -666,11 +685,14 @@ function frame(now) {
     cam.cx += (cam.tcx - cam.cx) * k; cam.cy += (cam.tcy - cam.cy) * k; cam.z += (cam.tz - cam.z) * k; anim = true;
   }
   if (ready && stepTurn(dt)) anim = true;
+  const idle = turn.drag && now - (turn.lastMove || 0) > 120;
+  if (idle !== !!turn.idle) { turn.idle = idle; dirty = true; }
   if (ready && (dirty || anim)) {
     dirty = false;
-    // Drehbilder: A = abgerundetes Bild, B = nächstes, t = Anteil dazwischen
-    const n = M.n, a = Math.floor(turn.ang);
-    let t = turn.ang - a, la = mod(a, n);
+    // Drehbilder: A = abgerundetes Bild, B = nächstes, t = Anteil dazwischen. Hält der Finger still, zeigt die
+    // Seite das nächste ganze Bild (ein unverändertes Videobild statt einer Zwischenstellung).
+    const n = M.n, ang = turn.idle ? Math.round(turn.ang) : turn.ang, a = Math.floor(ang);
+    let t = ang - a, la = mod(a, n);
     if (t > 0.999) { la = mod(a + 1, n); t = 0; } else if (t < 1e-3) t = 0;
     draw({ la, lb: t ? mod(la + 1, n) : la, t, now });
   }
