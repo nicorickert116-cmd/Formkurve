@@ -11,6 +11,8 @@ Erzeugen die Dateien in `../assets/` aus fünf Gemini-Drehvideos. Ablauf und Auf
 | `quelle/stufeN.jpg` | Vorne-Bild je Stufe (Gemini), Startbild des Videos |
 | `quelle/stufeN.mp4` | Drehvideo je Stufe (Gemini/Veo) |
 
+| `markierung/` | Markierung im Look der Gemini-Vorbilder (siehe unten) |
+
 Zwischenstände landen in `arbeit/` (nicht im Repo).
 
 ## Gemini-Prompts
@@ -52,3 +54,49 @@ python3 stufen.py masken             # Muskelgruppen auf Stufe 2
 python3 stufen.py fluss [Stufen]     # Bewegungsfeld zwischen Stufe 2 und den anderen Stufen
 python3 stufen.py export             # Kachelbögen, Masken, Fluss, Abstandsfelder, Verlässlichkeit nach ../assets
 ```
+
+## Markierung nach Gemini-Vorbild (`markierung/`)
+
+Die Markierung zeigt den Muskel so, wie Gemini ihn auf unserem Avatar gemalt hat, und folgt ihm beim Drehen.
+
+1. **Vorbild je Gruppe** (`vorbild/`): Gemini bearbeitet ein Videobild von Stufe 2 (vorne bzw. hinten) und malt nur den
+   Muskel in kräftigem Rot. Die Brust stammt von einem Gemini-Bild eines anderen Körpers und wird über von Hand
+   gezogene Umrisse übertragen (`brustkeys.py`, `brustframes.py`, `brustuv.py`).
+2. **Farbkarten** (`karten/`): Gemini färbt auf acht Winkeln (0°, 45°, … 315°) jede Muskelgruppe flächig in einer eigenen
+   Farbe (Oberkörper: Brust rot, Schultern gelb, Bizeps grün, Rücken cyan, Trizeps blau, Bauch magenta; Beine: vorne rot,
+   Po und Beinbeuger blau, Waden grün). Die Seite wird im Browser nach Farbton ausgewertet und als komprimierte
+   Zeilenlauflänge gespeichert (`k{Winkel}_{oben|unten}.b64`, Auswertung in `karten.py`).
+3. **Fläche je Winkelbild** (`allgroups.py`): Die Karten der beiden Nachbarwinkel werden mit dem optischen Fluss
+   herübergetragen und über ihre Randabstände gemischt; auf der Haut bzw. dem Körper beschnitten, Hände vor den Shorts
+   gehören nie zu Bein oder Po. Winkel, auf denen eine Gruppe nur von der anderen Körperseite her texturiert werden
+   könnte, bleiben bewusst leer (`DROP` in `rungroup2.py`).
+4. **Vorbildstelle je Bildpunkt** (`rungroup2.py`): Vom Bezugswinkel aus wird jede Stelle mit dem Körper mitgetragen
+   und laufend zur Form der heutigen Fläche hingezogen (Dünnplattenspline je Teilmuskel), danach leicht geglättet.
+5. **Mehr Vorbilder für die Beine** (`multiref.py`): Gemini malt auf weiteren Winkeln alle Beinmuskeln rot
+   (`beine_b64/k{Winkel}.b64`, ausgepackt mit `decleg.py`). Ein Winkelbild bis 7 Bilder neben so einem Winkel nimmt
+   dessen Textur, sonst das Hauptvorbild; so wird nirgends weit um den Körper herum getragen.
+6. **Ausgabe** (`mkexport2.py`): `../../assets/mk.webp` (je Winkelbild auf 1/3 Auflösung: Vorbildstelle in
+   Viertelpixeln, Randabstand, Gruppe, Lichtausgleich aus der weich gemittelten Hauthelligkeit heute und im
+   Bezugswinkel) und `../../assets/mk_atlas.webp` (die genutzten Ausschnitte der Vorbilder).
+
+Die Skripte laufen in einem Arbeitsordner mit den Videobildern der acht Schlüsselwinkel (`stufe2_k{Winkel}.jpg`)
+und den Flüssen zwischen Nachbarbildern (`flows96.npy`, `chain.py`):
+
+```
+cd markierung
+python3 rungroup2.py Rumpf Schultern Bizeps Beine Rücken Trizeps 'Po & Beinbeuger' Waden
+python3 multiref.py Beine Waden
+python3 mkexport2.py
+```
+
+Prompt für die Farbkarten (Werkzeug „Bild erstellen“, Videobild des Winkels anhängen):
+
+> Edit the attached image. Keep everything else exactly identical: the same faceless man, body shape, pose, black
+> shorts, studio, lighting, camera and framing, pixel for pixel. Only change: paint each visible upper-body muscle group
+> as an anatomy chart with a solid, flat, fully opaque color exactly along its real anatomical borders: chest
+> (pectoralis major) pure red, shoulders (deltoid) pure yellow, biceps pure green, triceps pure blue, abs and obliques
+> pure magenta, back muscles (latissimus dorsi, trapezius, rhomboids) pure cyan. Paint every visible part of each
+> muscle, nothing else. Forearms, neck, head, hands, legs and shorts stay unchanged. No outlines, no text, no labels.
+
+Für die Beine gleich aufgebaut: front thigh (quadriceps) pure red, glutes and hamstrings pure blue, calves pure green;
+Muskeln unter den Shorts werden in ihrer Form über die Shorts gemalt.

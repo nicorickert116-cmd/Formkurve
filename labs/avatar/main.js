@@ -63,12 +63,12 @@ void main() {
 const FS = `#version 300 es
 precision highp float;
 precision highp sampler2DArray;
-uniform sampler2DArray uY, uC, uX, uM0, uM1, uM2, uM3, uF, uA, uK;
-uniform sampler2D uPlate;
+uniform sampler2DArray uY, uC, uX, uM0, uM1, uM2, uM3, uF, uA, uK, uMK;
+uniform sampler2D uPlate, uAtlas;
 uniform vec4 uPlateR, uOn;
-uniform vec2 uRes, uOff, uImg, uFat, uPick, uAImg;
+uniform vec2 uRes, uOff, uImg, uFat, uPick, uAImg, uAtlasSize;
 uniform float uScale, uFade, uLa, uLb, uT, uN, uXS, uFS, uMus, uHalo, uPickMode, uSK;
-uniform vec3 uGoA, uGoB, uGoC, uGlowA, uGlowB, uGlowC, uBg;
+uniform vec3 uGoA, uGoB, uGoC, uGlowA, uGlowB, uGlowC, uBg, uMkA, uMkB, uMkC;
 out vec4 o;
 
 vec3 rgbAt(float layer, vec2 p) {
@@ -183,6 +183,44 @@ vec4 MK(sampler2DArray t, vec2 pa, vec2 pb, float lod) {
   return mix(textureLod(t, vec3(pa, uLa), lod), textureLod(t, vec3(pb, uLb), lod), TW);
 }
 float lumAt(float layer, vec2 p) { return texture(uY, vec3(p, layer)).r; }
+// Markierung nach dem Gemini-Vorbild: Je Winkelbild sagt ein Zuordnungsbogen (1/3 Auflösung, auf Stufe 2), welche
+// Stelle des Vorbilds (Atlas) auf diesem Bildpunkt liegt, wie weit es bis zum Muskelrand ist und zu welchem Muskel er
+// gehört. Der Randabstand wird aus allen vier Nachbarpunkten gemischt (Punkte eines nicht markierten Muskels zählen
+// gespiegelt als außen), so bleibt die Kante auch an der Grenze zweier Muskeln glatt. Die Farbe kommt nur aus
+// Nachbarpunkten des markierten Muskels, damit am Übergang nichts verschmiert.
+// Liefert xyz = Farbe aus dem Vorbild, w = Abstand zum Rand (innen positiv); g = Gewicht des Muskels (0 = keiner).
+float mkLr = 1.0;    // Lichtausgleich: heutiges Licht der Haut / Licht an der Vorbildstelle im Bezugswinkel
+vec4 mkAt(float L, vec2 p, out float g) {
+  vec2 tp = p * uAImg - 0.5, f = fract(tp);
+  ivec2 i0 = ivec2(floor(tp)), mx = ivec2(uAImg) - 1;
+  ivec2 ii[4] = ivec2[4](i0, i0 + ivec2(1, 0), i0 + ivec2(0, 1), i0 + ivec2(1, 1));
+  float ww[4] = float[4]((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+  float wg[9] = float[9](uMkA.x, uMkA.y, uMkA.z, uMkB.x, uMkB.y, uMkB.z, uMkC.x, uMkC.y, uMkC.z);
+  vec4 ta[4], tb[4]; float gid[4], sdv[4];
+  float sd = 0.0, top = -99.0, gb = 0.0;
+  for (int i = 0; i < 4; i++) {
+    ivec2 c = clamp(ii[i], ivec2(0), mx);
+    ta[i] = texelFetch(uMK, ivec3(c, int(L)), 0); tb[i] = texelFetch(uMK, ivec3(c.x + mx.x + 1, c.y, int(L)), 0);
+    gid[i] = floor(tb[i].b * 255.0 + 0.5); sdv[i] = (ta[i].b * 255.0 - 128.0) / 10.0;
+    float w = gid[i] > 0.5 ? wg[int(gid[i]) - 1] : 0.0;
+    sd += ww[i] * (w > 0.0 || gid[i] < 0.5 ? sdv[i] : -abs(sdv[i]));
+    if (w > 0.0 && sdv[i] > top) { top = sdv[i]; gb = gid[i]; }
+  }
+  g = 0.0;
+  if (gb < 0.5) return vec4(0.0, 0.0, 0.0, -99.0);
+  g = wg[int(gb) - 1];
+  vec2 acc = vec2(0.0); float ws = 0.0, lr = 0.0;
+  for (int i = 0; i < 4; i++) {
+    if (abs(gid[i] - gb) > 0.5 || sdv[i] < -5.95) continue;
+    ivec2 c = clamp(ii[i], ivec2(0), mx);
+    acc += ww[i] * vec2((ta[i].r * 255.0 * 256.0 + ta[i].g * 255.0) / 4.0, (tb[i].r * 255.0 * 256.0 + tb[i].g * 255.0) / 4.0);
+    lr += ww[i] * texelFetch(uMK, ivec3(c.x + 2 * (mx.x + 1), c.y, int(L)), 0).r * 255.0 / 200.0;
+    ws += ww[i];
+  }
+  if (ws < 1e-4) return vec4(0.0, 0.0, 0.0, min(sd, -1.0));
+  acc /= ws; mkLr = lr / ws;
+  return vec4(texture(uAtlas, acc / uAtlasSize).rgb, sd);
+}
 void main() {
   vec2 fc = uPickMode > 0.5 ? uPick : gl_FragCoord.xy;
   vec2 px = vec2(fc.x, uRes.y - fc.y);
@@ -234,6 +272,22 @@ void main() {
     float ring = clamp(soft * 1.6 - gm, 0.0, 1.0) * (1.0 - 0.6 * cloth) * (1.0 - g);
     col += vec3(0.55, 0.06, 0.04) * ring * uHalo;
   }
+  if (dot(uMkA + uMkB + uMkC, vec3(1.0)) > 0.0) {
+    float Lm = TW < 0.5 ? uLa : uLb, gw;
+    vec2 pm = TW < 0.5 ? pa : pb;
+    vec4 mk = mkAt(Lm, pm, gw);
+    if (gw > 0.0) {
+      // Licht des Avatars an dieser Stelle übernehmen (vorberechnet je Winkelbild)
+      float lr = mkLr;
+      float k = clamp(gw * 1.2, 0.0, 1.0);
+      float am = smoothstep(-0.9, 0.9, mk.w) * k;
+      col = mix(col, clamp(mk.rgb * lr, 0.0, 1.0), am);
+      // weicher roter Schein knapp über den Rand hinaus
+      float og = mk.w < 0.5 ? pow(clamp(1.0 + mk.w / 11.0, 0.0, 1.0), 2.0) * (1.0 - am) * k : 0.0;
+      float lc = dot(col, vec3(1.0 / 3.0));
+      col = col * (1.0 - 0.45 * og) + og * lc * vec3(1.6, 0.42, 0.3) * 0.55;
+    }
+  }
   // Außerhalb des Bildausschnitts der ruhende Studiohintergrund, zum Rand hin in die Seitenfarbe
   vec2 e = min(ip, uImg - ip), pp = ip + uPlateR.xy, pe = min(pp, uPlateR.zw - pp);
   vec3 outc = texture(uPlate, pp / uPlateR.zw).rgb;
@@ -258,7 +312,7 @@ function program(fs) {
 }
 const main = program(FS), split = program(FS_SPLIT);
 const U = main.U;
-const UNITS = ['uY', 'uC', 'uX', 'uM0', 'uM1', 'uM2', 'uM3', 'uF', 'uPlate', 'uA', 'uK'];
+const UNITS = ['uY', 'uC', 'uX', 'uM0', 'uM1', 'uM2', 'uM3', 'uF', 'uPlate', 'uA', 'uK', 'uMK', 'uAtlas'];
 gl.useProgram(main.p);
 UNITS.forEach((n, i) => gl.uniform1i(U[n], i));
 gl.bindVertexArray(gl.createVertexArray());
@@ -381,6 +435,13 @@ async function loadBase() {
   });
   T.F = arrayTex(gl.RGBA8, M.fw * 2, M.fh, M.n, false); sheetInto(T.F, fl, 0, M.n, M.cols, M.fw * 2, M.fh);
   T.plate = tex2D(plate);
+  // Markierung nach Gemini-Vorbild (Zuordnungsbogen je Winkelbild und Atlas der Vorbilder)
+  T.MK = arrayTex(gl.RGBA8, M.mw * 3, M.mh, M.n, false);
+  if (M.mk) {
+    const [mk, at] = await Promise.all([loadImg('mk.webp', true), loadImg('mk_atlas.webp', false)]);
+    sheetInto(T.MK, mk, 0, M.n, M.cols, M.mw * 3, M.mh); mk.close();
+    T.atlas = tex2D(at); at.close();
+  } else T.atlas = tex2D(new ImageData(1, 1));
   await loadStage(2);
 }
 
@@ -647,6 +708,8 @@ function draw({ la, lb, t, now = performance.now(), pick = null }) {
   gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, T.plate);
   gl.activeTexture(gl.TEXTURE9); gl.bindTexture(gl.TEXTURE_2D_ARRAY, T.A);
   gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D_ARRAY, T.K);
+  gl.activeTexture(gl.TEXTURE11); gl.bindTexture(gl.TEXTURE_2D_ARRAY, T.MK);
+  gl.activeTexture(gl.TEXTURE12); gl.bindTexture(gl.TEXTURE_2D, T.atlas);
   gl.uniform1f(U.uPickMode, pick ? 1 : 0); gl.uniform2f(U.uPick, ...(pick || [0, 0]));
   gl.uniform4f(U.uPlateR, ...M.plate);
   gl.uniform1f(U.uLa, la); gl.uniform1f(U.uLb, lb); gl.uniform1f(U.uT, t);
@@ -668,7 +731,13 @@ function draw({ la, lb, t, now = performance.now(), pick = null }) {
   const gw = GROUPS.map(g => (ex && ex.w[g] || 0) * glowK);
   if (selShown) { const i = GROUPS.indexOf(selShown); gw[i] = Math.max(gw[i], selK); }
   for (let i = 0; i < gw.length; i++) gw[i] *= pulse;
+  // Muskeln mit Gemini-Vorbild zeichnet der neue Weg, die übrigen wie bisher
+  const mkG = (M.mk && M.mk.groups) || [];
+  const mw = GROUPS.map((g, i) => mkG.includes(g) ? gw[i] : 0);
+  for (let i = 0; i < gw.length; i++) if (mw[i] > 0) gw[i] = 0;
   gl.uniform3f(U.uGlowA, ...v3(gw, 0)); gl.uniform3f(U.uGlowB, ...v3(gw, 3)); gl.uniform3f(U.uGlowC, ...v3(gw, 6));
+  gl.uniform3f(U.uMkA, ...v3(mw, 0)); gl.uniform3f(U.uMkB, ...v3(mw, 3)); gl.uniform3f(U.uMkC, ...v3(mw, 6));
+  gl.uniform2f(U.uAtlasSize, M.mk ? M.mk.aw : 1, M.mk ? M.mk.ah : 1);
   gl.uniform1f(U.uHalo, 0.75);
   gl.uniform3f(U.uBg, ...BG);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
