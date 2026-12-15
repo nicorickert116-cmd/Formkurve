@@ -5,7 +5,7 @@ sys.path.insert(0, '.')
 import allgroups as A, mkgroup2 as M2, reg
 from rungroup import CFG
 N = 96
-EXTRA = {'Beine': [12, 24, 72, 84], 'Waden': [12, 84], 'Po & Beinbeuger': [36, 60]}
+EXTRA = {'Beine': [12, 24, 72, 84], 'Waden': [12, 84], 'Po & Beinbeuger': [24, 60, 72]}
 SPAN = 7
 def run(name):
     O, R, texe, kc = pickle.load(open(f'res2_{name}.pkl', 'rb'))
@@ -24,6 +24,13 @@ def run(name):
         comps = A.comps(m, 200)
         painted = [c & red for c in comps if (c & red).sum() > 100]
         texK = M2.extend_tex(tex, painted if painted else comps)
+        # Stellen, die hier von der Hand verdeckt sind, aber auf Nachbarbildern sichtbar werden: weich auffüllen
+        # statt Randfarben in Streifen nach außen zu ziehen
+        pu = np.zeros(m.shape, np.uint8)
+        for p in (painted if painted else comps): pu |= p.astype(np.uint8)
+        hole = cv2.morphologyEx(pu, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31))) & (1 - pu)
+        hole = cv2.dilate(hole, np.ones((5, 5), np.uint8))
+        if hole.any(): texK = cv2.inpaint(texK, hole, 6, cv2.INPAINT_TELEA)
         OUT = A.uv_pass(R, K, comps, span=SPAN)
         refs[K] = ({k: OUT[k][:2] for k in OUT}, texK)
         print(name, K, 'Fläche', int(m.sum()), 'gemalt', sum(int(p.sum()) for p in painted), flush=True)

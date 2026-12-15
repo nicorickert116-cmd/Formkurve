@@ -31,7 +31,7 @@ def lowres(fields, thin):
         n, lab = cv2.connectedComponents((sdf_ > 0).astype(np.uint8))
         mxs = np.asarray(nd.maximum(sdf_, lab, index=np.arange(1, n)), np.float32)
         area = np.bincount(lab.ravel(), minlength=n)[1:]
-        off = thin * (1 - np.clip((mxs - 4.0) / 3.0, 0, 1)) + 12.0 * (area < 150)   # Krümel ganz weg
+        off = thin * (1 - np.clip((mxs - 4.0) / 3.0, 0, 1)) + 12.0 * (area < 300)   # Krümel ganz weg
         off = np.concatenate([[0.0], off]).astype(np.float32)
         idx = nd.distance_transform_edt(lab == 0, return_distances=False, return_indices=True)
         sd = sdf_ - off[lab[idx[0], idx[1]]]

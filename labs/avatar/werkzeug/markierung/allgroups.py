@@ -55,6 +55,14 @@ def carry(m, src, dst):
         k = k2
     return cur
 RSHAPE = {}
+def orphans(m, other):
+    """Teilflächen von m ohne jede Überlappung mit other."""
+    n, lab = cv2.connectedComponents((m > 0.5).astype(np.uint8))
+    if n <= 1: return np.zeros(m.shape, bool)
+    hit = np.unique(lab[(other > 0.5) & (lab > 0)])
+    return (lab > 0) & ~np.isin(lab, hit)
+def fade(m, f):
+    s0 = sdf(m); return np.clip(s0 - f * (s0.max() + 0.5) + 0.5, 0, 1)
 def regions(keys, skin):
     """Weiche Gruppenmaske je Bild aus den Schlüsselmasken der beiden Nachbarwinkel."""
     R = {}; RSHAPE.clear()
@@ -68,10 +76,20 @@ def regions(keys, skin):
         ma = carry(keys[a], a, t); mb = carry(keys[b], b, t)
         ea, eb = ma.max() > 0.5, mb.max() > 0.5
         if ea and eb:     # Formübergang über die Randabstände, damit versetzte Flächen keine Lücke reißen
-            r = np.clip((1 - w) * np.clip(sdf(ma), -8, 8) + w * np.clip(sdf(mb), -8, 8) + 0.5, 0, 1)
-        elif ea or eb:
+            oa, ob = orphans(ma, mb), orphans(mb, ma)
+            ma2 = np.where(oa, 0, ma); mb2 = np.where(ob, 0, mb)
+            if ma2.max() > 0.5 and mb2.max() > 0.5:
+                r = np.clip((1 - w) * np.clip(sdf(ma2), -8, 8) + w * np.clip(sdf(mb2), -8, 8) + 0.5, 0, 1)
+            else:
+                m, f = (ma2, w) if ma2.max() > 0.5 else (mb2, 1 - w)
+                r = fade(m, f) if m.max() > 0.5 else np.zeros((H, W), np.float32)
+            # Teilflächen, die nur ein Nachbarwinkel kennt (z. B. die hintere Schulter): langsam ausblenden statt
+            # sofort mit der Gegenseite zu verrechnen
+            if oa.any(): r = np.maximum(r, fade(oa.astype(np.float32), w ** 1.5))
+            if ob.any(): r = np.maximum(r, fade(ob.astype(np.float32), (1 - w) ** 1.5))
+        elif ea or eb:    # Nachbarwinkel ohne diese Gruppe: zügig ausblenden, damit kein Fleck mitten im Körper schwebt
             m, f = (ma, w) if ea else (mb, 1 - w)
-            s0 = sdf(m); r = np.clip(s0 - f * (s0.max() + 0.5) + 0.5, 0, 1)
+            r = fade(m, f ** 0.6)
         else: r = np.zeros((H, W), np.float32)
         if skin:
             clip = np.asarray(MG.SK[t]) > 0.5
