@@ -17,16 +17,16 @@ def zone(m, part):
 def smooth(m):
     """Ausgefranste Ränder der Gemini-Karten glätten."""
     return cv2.GaussianBlur(m.astype(np.float32), (0, 0), 2.0) > 0.5
+_G = None
 def handfree(t):
-    """Haut, unter der (in derselben Spalte, bis 90 px tiefer) Shorts liegen: Hand oder Unterarm vor den Shorts bzw.
-    Oberkörper über dem Bund. Gehört nie zu Beinen oder Po."""
-    sk = np.asarray(MG.SK[t]) > 0.5; bd = np.asarray(MG.BD[t]) > 0.5
-    cl = (bd & ~sk).astype(np.float32)
-    # Shorts im Bereich 1..90 px unterhalb: kumulative Summe je Spalte
-    c = np.cumsum(cl[::-1], 0)[::-1]                    # c[y] = Shorts ab Zeile y bis unten
-    below = np.zeros_like(c); below[:-1] = c[1:]
-    far = np.zeros_like(c); far[:-91] = c[91:]
-    return sk & ((below - far) > 0.5)
+    """Haut, die zu keinem Muskel gehört (Hände, Unterarme, Knie, Schienbeine), nach den Muskelmasken fürs Antippen.
+    Eine Hand vor Shorts oder Oberschenkel gehört so nie zu Beinen oder Po."""
+    global _G
+    if _G is None: _G = np.load(MG.WK + 'G.npy', mmap_mode='r')
+    anyg = np.asarray(_G[t]).max(0) > 0.5
+    sk = np.asarray(MG.SK[t]) > 0.5
+    free = cv2.morphologyEx((sk & ~anyg).astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    return cv2.dilate(free, np.ones((3, 3), np.uint8)) > 0     # schmale Säume (z. B. am Shortsrand) fallen durch das Öffnen weg
 def keymasks():
     """{gruppe: {kf: bool-Maske}} aus allen vorhandenen Karten."""
     out = {}
@@ -55,6 +55,20 @@ def carry(m, src, dst):
         k = k2
     return cur
 RSHAPE = {}
+_PAIR = {}
+def pair_orphans(keys, a, b):
+    """Teilflächen von Schlüssel a bzw. b, die in der Mitte zwischen beiden kein Gegenstück haben (als Masken auf a bzw. b)."""
+    mid = (a + ((b - a) % N) // 2) % N
+    mbm = carry(keys[b], b, mid) > 0.5; mam = carry(keys[a], a, mid) > 0.5
+    out = []
+    for src, other in ((a, mbm), (b, mam)):
+        n, lab = cv2.connectedComponents(keys[src].astype(np.uint8))
+        orph = np.zeros((H, W), bool)
+        for i in range(1, n):
+            c = lab == i
+            if not ((carry(c, src, mid) > 0.5) & other).any(): orph |= c
+        out.append(orph.astype(np.float32) if orph.any() else None)
+    return out
 def orphans(m, other):
     """Teilflächen von m ohne jede Überlappung mit other."""
     n, lab = cv2.connectedComponents((m > 0.5).astype(np.uint8))
@@ -65,7 +79,7 @@ def fade(m, f):
     s0 = sdf(m); return np.clip(s0 - f * (s0.max() + 0.5) + 0.5, 0, 1)
 def regions(keys, skin):
     """Weiche Gruppenmaske je Bild aus den Schlüsselmasken der beiden Nachbarwinkel."""
-    R = {}; RSHAPE.clear()
+    R = {}; RSHAPE.clear(); _PAIR.clear()
     kfs = sorted(keys)
     for t in range(N):
         if t in keys: R[t] = keys[t].astype(np.float32); RSHAPE[t] = R[t]; continue
@@ -76,10 +90,16 @@ def regions(keys, skin):
         ma = carry(keys[a], a, t); mb = carry(keys[b], b, t)
         ea, eb = ma.max() > 0.5, mb.max() > 0.5
         if ea and eb:     # Formübergang über die Randabstände, damit versetzte Flächen keine Lücke reißen
-            oa, ob = orphans(ma, mb), orphans(mb, ma)
+            # Teilflächen ohne Gegenstück einmal je Schlüsselpaar bestimmen (in der Mitte), damit die Einordnung
+            # nicht von Bild zu Bild umspringt
+            if (a, b) not in _PAIR: _PAIR[(a, b)] = pair_orphans(keys, a, b)
+            ca, cb = _PAIR[(a, b)]
+            oa = (carry(ca, a, t) > 0.5) if ca is not None else np.zeros((H, W), bool)
+            ob = (carry(cb, b, t) > 0.5) if cb is not None else np.zeros((H, W), bool)
             ma2 = np.where(oa, 0, ma); mb2 = np.where(ob, 0, mb)
             if ma2.max() > 0.5 and mb2.max() > 0.5:
-                r = np.clip((1 - w) * np.clip(sdf(ma2), -8, 8) + w * np.clip(sdf(mb2), -8, 8) + 0.5, 0, 1)
+                # Randabstände ohne enge Kappung mischen: Teile ohne Gegenstück schrumpfen gleichmäßig von außen
+                r = np.clip((1 - w) * np.clip(sdf(ma2), -40, 40) + w * np.clip(sdf(mb2), -40, 40) + 0.5, 0, 1)
             else:
                 m, f = (ma2, w) if ma2.max() > 0.5 else (mb2, 1 - w)
                 r = fade(m, f) if m.max() > 0.5 else np.zeros((H, W), np.float32)
@@ -87,9 +107,9 @@ def regions(keys, skin):
             # sofort mit der Gegenseite zu verrechnen
             if oa.any(): r = np.maximum(r, fade(oa.astype(np.float32), w ** 1.5))
             if ob.any(): r = np.maximum(r, fade(ob.astype(np.float32), (1 - w) ** 1.5))
-        elif ea or eb:    # Nachbarwinkel ohne diese Gruppe: zügig ausblenden, damit kein Fleck mitten im Körper schwebt
+        elif ea or eb:    # Nachbarwinkel ohne diese Gruppe: gleichmäßig schrumpfen, kleine Reste blendet die Deckkraft aus
             m, f = (ma, w) if ea else (mb, 1 - w)
-            r = fade(m, f ** 0.6)
+            r = fade(m, f)
         else: r = np.zeros((H, W), np.float32)
         if skin:
             clip = np.asarray(MG.SK[t]) > 0.5

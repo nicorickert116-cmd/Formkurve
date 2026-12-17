@@ -72,12 +72,14 @@ Die Markierung zeigt den Muskel so, wie Gemini ihn auf unserem Avatar gemalt hat
    könnte, bleiben bewusst leer (`DROP` in `rungroup2.py`).
 4. **Vorbildstelle je Bildpunkt** (`rungroup2.py`): Vom Bezugswinkel aus wird jede Stelle mit dem Körper mitgetragen
    und laufend zur Form der heutigen Fläche hingezogen (Dünnplattenspline je Teilmuskel), danach leicht geglättet.
-5. **Mehr Vorbilder für die Beine** (`multiref.py`): Gemini malt auf weiteren Winkeln alle Beinmuskeln rot
-   (`beine_b64/k{Winkel}.b64`, ausgepackt mit `decleg.py`). Ein Winkelbild bis 7 Bilder neben so einem Winkel nimmt
-   dessen Textur, sonst das Hauptvorbild; so wird nirgends weit um den Körper herum getragen.
+5. **Mehr Vorbilder** (`multiref.py`): Gemini malt auf weiteren Winkeln alle Beinmuskeln rot
+   (`beine_b64/k{Winkel}.b64`) bzw. die Schultern von hinten (`beine_b64/schultern_k48.b64`), ausgepackt mit
+   `decleg.py`. Ein Winkelbild in der Nähe so eines Winkels nimmt dessen Textur, sonst das Hauptvorbild; so wird nirgends
+   weit um den Körper herum getragen. Beim Wechsel blenden zwei Bilder auf jeder Seite weich über.
+   Flächen, die beim Drehen klein werden, blenden über die Deckkraft aus statt abrupt zu verschwinden.
 6. **Ausgabe** (`mkexport2.py`): `../../assets/mk.webp` (je Winkelbild auf 1/3 Auflösung: Vorbildstelle in
-   Viertelpixeln, Randabstand, Gruppe, Lichtausgleich aus der weich gemittelten Hauthelligkeit heute und im
-   Bezugswinkel) und `../../assets/mk_atlas.webp` (die genutzten Ausschnitte der Vorbilder).
+   Viertelpixeln, Randabstand, Gruppe; Lichtausgleich, Deckkraft und Überblendanteil; zweite Vorbildstelle für die
+   Überblendung) und `../../assets/mk_atlas.webp` (die genutzten Ausschnitte der Vorbilder).
 
 Die Skripte laufen in einem Arbeitsordner mit den Videobildern der acht Schlüsselwinkel (`stufe2_k{Winkel}.jpg`)
 und den Flüssen zwischen Nachbarbildern (`flows96.npy`, `chain.py`):
@@ -85,7 +87,7 @@ und den Flüssen zwischen Nachbarbildern (`flows96.npy`, `chain.py`):
 ```
 cd markierung
 python3 rungroup2.py Rumpf Schultern Bizeps Beine Rücken Trizeps 'Po & Beinbeuger' Waden
-python3 multiref.py Beine Waden
+python3 multiref.py Beine 'Po & Beinbeuger' Waden Schultern
 python3 mkexport2.py
 ```
 
