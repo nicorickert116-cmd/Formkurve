@@ -62,34 +62,51 @@ Die Markierung zeigt den Muskel so, wie Gemini ihn auf unserem Avatar gemalt hat
 1. **Vorbild je Gruppe** (`vorbild/`): Gemini bearbeitet ein Videobild von Stufe 2 (vorne bzw. hinten) und malt nur den
    Muskel in kräftigem Rot. Die Brust stammt von einem Gemini-Bild eines anderen Körpers und wird über von Hand
    gezogene Umrisse übertragen (`brustkeys.py`, `brustframes.py`, `brustuv.py`).
+   Weitere Vorbilder: Gemini malt auf weiteren Winkeln alle Beinmuskeln rot (`beine_b64/k{Winkel}.b64`) bzw. die
+   Schultern von hinten (`beine_b64/schultern_k48.b64`), ausgepackt mit `decleg.py`.
 2. **Farbkarten** (`karten/`): Gemini färbt auf acht Winkeln (0°, 45°, … 315°) jede Muskelgruppe flächig in einer eigenen
    Farbe (Oberkörper: Brust rot, Schultern gelb, Bizeps grün, Rücken cyan, Trizeps blau, Bauch magenta; Beine: vorne rot,
    Po und Beinbeuger blau, Waden grün). Die Seite wird im Browser nach Farbton ausgewertet und als komprimierte
    Zeilenlauflänge gespeichert (`k{Winkel}_{oben|unten}.b64`, Auswertung in `karten.py`).
-3. **Fläche je Winkelbild** (`allgroups.py`): Die Karten der beiden Nachbarwinkel werden mit dem optischen Fluss
-   herübergetragen und über ihre Randabstände gemischt; auf der Haut bzw. dem Körper beschnitten, Hände vor den Shorts
-   gehören nie zu Bein oder Po. Winkel, auf denen eine Gruppe nur von der anderen Körperseite her texturiert werden
-   könnte, bleiben bewusst leer (`DROP` in `rungroup2.py`).
-4. **Vorbildstelle je Bildpunkt** (`rungroup2.py`): Vom Bezugswinkel aus wird jede Stelle mit dem Körper mitgetragen
-   und laufend zur Form der heutigen Fläche hingezogen (Dünnplattenspline je Teilmuskel), danach leicht geglättet.
-5. **Mehr Vorbilder** (`multiref.py`): Gemini malt auf weiteren Winkeln alle Beinmuskeln rot
-   (`beine_b64/k{Winkel}.b64`) bzw. die Schultern von hinten (`beine_b64/schultern_k48.b64`), ausgepackt mit
-   `decleg.py`. Ein Winkelbild in der Nähe so eines Winkels nimmt dessen Textur, sonst das Hauptvorbild; so wird nirgends
-   weit um den Körper herum getragen. Beim Wechsel blenden zwei Bilder auf jeder Seite weich über.
-   Flächen, die beim Drehen klein werden, blenden über die Deckkraft aus statt abrupt zu verschwinden.
-6. **Ausgabe** (`mkexport2.py`): `../../assets/mk.webp` (je Winkelbild auf 1/3 Auflösung: Vorbildstelle in
-   Viertelpixeln, Randabstand, Gruppe; Lichtausgleich, Deckkraft und Überblendanteil; zweite Vorbildstelle für die
-   Überblendung) und `../../assets/mk_atlas.webp` (die genutzten Ausschnitte der Vorbilder).
+3. **Bisherige Felder** (`allgroups.py`, `rungroup2.py`, `multiref.py`): Fläche und Vorbildstelle je Winkelbild aus den
+   Karten der Nachbarwinkel, zur Form gezogen. Sie dienen nur noch als Ersatz, wo der Bewegungsfluss nicht gilt, und
+   für den Bizeps (dünner Arm nah am Rumpf).
+4. **Unsichtbares 3D-Modell** (`modell/`): Hautpunkte werden über die Drehung verfolgt (`track.py`, `track2.py`), daraus
+   ergeben sich der echte Winkel jedes Bilds, ein kleiner Versatz und 3D-Punkte (`sfm*.py`, Lochkamera in `cam.py`).
+   `modell.py` baut daraus eine Hülle aus den Umrissen und eine aus den Punkttiefen verschmolzene Oberfläche
+   (`carve.c`, `tsdf.c`) und bestimmt für jeden Körperpixel jedes Bilds die Stelle auf dem Modell (`raycast.c`).
+   `lab3d.py` legt die Gruppen der Farbkarten aller Schlüsselwinkel einmal auf das Modell (frontal gesehene Winkel
+   zählen mehr, die Gemini-Vorbilder haben Vorrang) – so passen die Karten aller Winkel zusammen.
+5. **Mitführen** (`modell/carry.py`): Ausgangspunkt ist an jedem Vorbildwinkel genau die gemalte Fläche und die
+   Vorbildtextur. Von dort werden Fläche und Vorbildstelle Bild für Bild allein mit dem Bewegungsfluss mitgeführt
+   (beide Flussrichtungen gemittelt, kein Ziehen zu einer Formvorlage, keine Glättung über die Zeit). So klebt die
+   Markierung wie die Haut am Körper. Nur wo der Fluss nicht gilt, wird ergänzt: Löcher mitten im Körper aus den
+   Nachbarn, neu sichtbare Stellen am Rand aus den bisherigen Feldern bzw. dem 3D-Modell. Zwischen zwei Vorbildwinkeln
+   wird über höchstens 6 Bilder um die Mitte übergeblendet, beide Texturen sind dabei mitgeführt.
+6. **Ausgabe** (`modell/mkexport4.py`, mit `QU=2 SM=0.8`): `../../assets/mk.webp` (je Winkelbild auf 1/3 Auflösung:
+   Vorbildstelle in halben Pixeln, in den oberen 3 Bit die Dehnung, Randabstand, Gruppe; Lichtausgleich, Deckkraft und
+   Überblendanteil; zweite Vorbildstelle) und `../../assets/mk_atlas.webp`. Wo das Vorbild für einen Winkel stark
+   gedehnt wäre (Stellen, die im Vorbild nur schräg zu sehen sind), färbt der Shader den Muskel mit seinem eigenen
+   Licht und Relief rot statt die Textur zu verschmieren.
 
-Die Skripte laufen in einem Arbeitsordner mit den Videobildern der acht Schlüsselwinkel (`stufe2_k{Winkel}.jpg`)
-und den Flüssen zwischen Nachbarbildern (`flows96.npy`, `chain.py`):
+Arbeitsdateien (Videobilder `stufe2_k{Winkel}.jpg`, Flüsse `flows96.npy`, `brust_uv.npz`, `brust_regions.npz`,
+`res2_*.pkl`, `res3_*.pkl`) liegen nicht im Repo, sondern im Ordner `markierung/`:
 
 ```
 cd markierung
 python3 rungroup2.py Rumpf Schultern Bizeps Beine Rücken Trizeps 'Po & Beinbeuger' Waden
 python3 multiref.py Beine 'Po & Beinbeuger' Waden Schultern
-python3 mkexport2.py
+cd modell
+python3 track.py && python3 sfm.py && python3 sfm4.py && python3 track2.py && python3 sfm5.py && python3 sfm6.py
+python3 modell.py && (cd .. && python3 modell/keys3d.py)
+RCD=rc3 MOUT=out3 BOOST=1000 python3 lab3d.py
+python3 carry.py
+QU=2 SM=0.8 python3 mkexport4.py ../../../assets   # danach mk.json in stufen.json als "mk" eintragen
 ```
+
+Prüfen, ob die Markierung klebt: Bild k+1 per Fluss auf Bild k zurückziehen und die Feinzeichnung in der Markierung
+vergleichen (örtliche Korrelation). Auf der Haut ohne Markierung ergibt das denselben Wert wie auf der Markierung,
+wenn diese fest sitzt.
 
 Prompt für die Farbkarten (Werkzeug „Bild erstellen“, Videobild des Winkels anhängen):
 

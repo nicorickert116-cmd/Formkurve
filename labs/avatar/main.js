@@ -191,6 +191,7 @@ float lumAt(float layer, vec2 p) { return texture(uY, vec3(p, layer)).r; }
 // Liefert xyz = Farbe aus dem Vorbild, w = Abstand zum Rand (innen positiv); g = Gewicht des Muskels (0 = keiner).
 float mkLr = 1.0;    // Lichtausgleich: heutiges Licht der Haut / Licht an der Vorbildstelle im Bezugswinkel
 float mkA = 1.0;     // Deckkraft: kleine Reste beim Drehen blenden weich aus
+float mkT = 1.0;     // Verlässlichkeit der Vorbildstelle: wo das Vorbild stark gedehnt wäre, zählt das eigene Licht des Muskels
 vec4 mkAt(float L, vec2 p, out float g) {
   vec2 tp = p * uAImg - 0.5, f = fract(tp);
   ivec2 i0 = ivec2(floor(tp)), mx = ivec2(uAImg) - 1;
@@ -210,14 +211,16 @@ vec4 mkAt(float L, vec2 p, out float g) {
   g = 0.0;
   if (gb < 0.5) return vec4(0.0, 0.0, 0.0, -99.0);
   g = wg[int(gb) - 1];
-  vec2 acc = vec2(0.0), acc2 = vec2(0.0); float ws = 0.0, lr = 0.0, aa = 0.0, wa = 0.0, xw = 0.0, ws2 = 0.0;
+  vec2 acc = vec2(0.0), acc2 = vec2(0.0); float ws = 0.0, lr = 0.0, aa = 0.0, wa = 0.0, xw = 0.0, ws2 = 0.0, tt = 0.0;
   for (int i = 0; i < 4; i++) {
     if (abs(gid[i] - gb) > 0.5) continue;
     ivec2 c = clamp(ii[i], ivec2(0), mx);
     vec4 tc = texelFetch(uMK, ivec3(c.x + 2 * (mx.x + 1), c.y, int(L)), 0);
     aa += ww[i] * tc.g; wa += ww[i];
     if (sdv[i] < -5.95) continue;
-    acc += ww[i] * vec2((ta[i].r * 255.0 * 256.0 + ta[i].g * 255.0) / 4.0, (tb[i].r * 255.0 * 256.0 + tb[i].g * 255.0) / 4.0);
+    float uh = floor(ta[i].r * 255.0 + 0.5), c4 = floor(uh / 32.0);   // obere 3 Bit: Dehnung (0 = Vorbild verlässlich)
+    acc += ww[i] * vec2(((uh - 32.0 * c4) * 256.0 + ta[i].g * 255.0) / 4.0, (tb[i].r * 255.0 * 256.0 + tb[i].g * 255.0) / 4.0);
+    tt += ww[i] * c4 / 7.0;
     lr += ww[i] * tc.r * 255.0 / 200.0;
     // Überblendung zum Nachbar-Vorbild beim Wechsel (12-Bit-Stelle in halben Pixeln)
     vec3 td = texelFetch(uMK, ivec3(c.x + 3 * (mx.x + 1), c.y, int(L)), 0).rgb * 255.0;
@@ -231,7 +234,7 @@ vec4 mkAt(float L, vec2 p, out float g) {
   }
   mkA = wa > 0.0 ? aa / wa : 0.0;
   if (ws < 1e-4) return vec4(0.0, 0.0, 0.0, min(sd, -1.0));
-  acc /= ws; mkLr = lr / ws; xw /= ws;
+  acc /= ws; mkLr = lr / ws; xw /= ws; mkT = 1.0 - tt / ws;
   vec3 tx = texture(uAtlas, acc / uAtlasSize).rgb;
   if (xw > 0.004 && ws2 > 1e-4) tx = mix(tx, texture(uAtlas, acc2 / ws2 / uAtlasSize).rgb, xw);
   return vec4(tx, sd);
@@ -296,7 +299,16 @@ void main() {
       float lr = mkLr;
       float k = clamp(gw * 1.2, 0.0, 1.0) * mkA;
       float am = smoothstep(-0.9, 0.9, mk.w) * k;
-      col = mix(col, clamp(mk.rgb * lr, 0.0, 1.0), am);
+      vec3 tex = clamp(mk.rgb * lr, 0.0, 1.0);
+      if (mkT < 0.999) {
+        // Wo das Vorbild für diesen Winkel keine Zeichnung hat (stark gedehnt), färbt sich der Muskel mit seinem
+        // eigenen Licht und Relief rot, im gleichen Rot wie das Vorbild
+        float l = dot(col, vec3(0.299, 0.587, 0.114));
+        vec2 h = 3.0 / uImg; float Ll = uN + Lm;
+        float mean = 0.25 * (lumAt(Ll, pm + vec2(h.x, 0.0)) + lumAt(Ll, pm - vec2(h.x, 0.0)) + lumAt(Ll, pm + vec2(0.0, h.y)) + lumAt(Ll, pm - vec2(0.0, h.y)));
+        tex = mix(glowCol(l, l - mean), tex, mkT);
+      }
+      col = mix(col, tex, am);
       // weicher roter Schein knapp über den Rand hinaus
       float og = mk.w < 0.5 ? pow(clamp(1.0 + mk.w / 11.0, 0.0, 1.0), 2.0) * (1.0 - am) * k * uPulse : 0.0;
       float lc = dot(col, vec3(1.0 / 3.0));
