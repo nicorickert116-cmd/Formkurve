@@ -1,6 +1,7 @@
 # Werkzeuge des Avatar-Labors
 
-Erzeugen die Dateien in `../assets/` aus fünf Gemini-Drehvideos. Ablauf und Aufrufe stehen oben in `stufen.py`.
+Quelle sind fünf Gemini-Drehvideos. Die aktuelle Seite zeigt den **3D-Avatar**, siehe [`avatar3d/README.md`](avatar3d/README.md); `stufen.py` liefert dafür
+die ausgerichteten Videobilder je Stufe. Die übrigen Werkzeuge gehören zur früheren Fassung aus überblendeten Videobildern.
 
 | Datei | Aufgabe |
 |---|---|

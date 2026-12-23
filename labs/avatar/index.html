@@ -45,8 +45,9 @@
 })();
 </script>
 <link rel="stylesheet" href="./style.css">
+<script type="importmap">{"imports":{"three":"./assets/three.module.min.js"}}</script>
 </head>
-<body>
+<body data-pfad="./assets/">
 <canvas id="c" aria-label="Avatar: Muskel antippen, waagerecht ziehen zum Drehen, mit zwei Fingern zoomen"></canvas>
 <header class="top">
   <div>
@@ -64,24 +65,21 @@
         <button data-view="stand" class="on">Vorne</button><button data-view="q34">Schräg</button><button data-view="side">Seite</button><button data-view="back">Hinten</button>
       </div>
     </div>
-    <div class="eyebrow sec">Übung leuchtet</div>
+    <div class="eyebrow sec">Übung</div>
     <div class="chips" role="group" aria-label="Übung">
       <button data-ex="bench">Bankdrücken</button><button data-ex="squat">Kniebeugen</button><button data-ex="pullup">Klimmzüge</button><button data-ex="" class="on">Aus</button>
     </div>
     <div class="eyebrow sec">Körper</div>
-    <label class="sl"><span>Gesamtmuskulatur</span><input type="range" id="sMuscle" min="0" max="100" value="60"><b id="vMuscle">60</b></label>
+    <label class="sl"><span>Gesamtmuskulatur</span><input type="range" id="sMuscle" min="0" max="100" value="50"><b id="vMuscle">50</b></label>
     <label class="sl"><span>Körperfett</span><input type="range" id="sFat" min="0" max="100" value="50"><b id="vFat">50</b></label>
-    <div id="hint" class="hint" hidden>Körperstufe wird geladen …</div>
     <div class="eyebrow sec">Muskelstand je Gruppe</div>
     <div id="groups"></div>
     <button id="reset" class="btn">Zurücksetzen</button>
-    <p class="note">Testseite, nicht Teil der App. Der Avatar besteht aus fünf Gemini-Drehvideos (untrainiert, normal, sehr muskulös, mehr Körperfett, sehr definiert). Die Regler blenden beim gleichen Winkel zwischen diesen Stufen, ausgerichtet entlang der Körperformen; die Gruppenregler nur innerhalb ihres Muskels. Ein angetippter Muskel leuchtet rot wie bei den Übungen, Beine und Po auch durch die Shorts. Waagerecht ziehen dreht den Avatar ganz herum, die Knöpfe springen zu vorne, schräg, Seite und hinten. Zwei Finger zoomen, doppelt tippen setzt den Ausschnitt zurück.</p>
+    <p class="note">Testseite, nicht Teil der App. 50 ist ein durchschnittlicher Mann, 0 sehr schwach, 100 sehr muskulös. Beim Körperfett ist links sehr definiert und rechts deutlich mehr Fett. Muskel antippen zum Hervorheben, ziehen zum Drehen, mit zwei Fingern zoomen.</p>
   </div>
 </section>
 <script>
-if (window.__labOk) import('./main.js').catch(function (e) {
-  var t = document.getElementById('loadTxt'); if (t) t.textContent = 'Fehler: ' + e.message;
-});
+if (window.__labOk) import('./main.js').catch(function (e) { var t = document.getElementById('loadTxt'); if (t) t.textContent = 'Fehler: ' + e.message; console.error(e); });
 </script>
 </body>
 </html>
