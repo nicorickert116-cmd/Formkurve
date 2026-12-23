@@ -1,8 +1,8 @@
 """Schritt 2: Gelenkverformung aus dem MHR-Körper. Er wird in jede Schlüsselhaltung der drei Übungen gestellt; der Avatar folgt an Knie, Ellbogen, Schulter seiner Oberfläche.
 Ergebnis je Übung: Verschiebung und Flächenrichtung gegen die einfache Knochenverformung, im Achsenkreuz des Leitknochens -> w/gelenk_<übung>.npz"""
-import time; t0=time.time()
+import time; t0=time.time(); from mensch import schluessel
 from vorlage import *; sys.argv=['x']; import uebung as U; from uebung import bank,zug; from squat import pose_s
-KEY=dict(squat=np.array([0,.05,.14,.28,.46,.66,.84,1.]),bench=np.linspace(0,1,7),pullup=np.linspace(0,1,8)); FU=dict(squat=lambda s:pose_s(s),bench=lambda s:bank(s,-2.)[:2],pullup=lambda s:zug(s)[:2])
+KEY=dict(squat=np.array([0,.05,.14,.28,.46,.66,.84,1.]),bench=np.linspace(0,1,7),pullup=np.linspace(0,1,8)); FU=dict(squat=lambda s:schluessel(s),bench=lambda s:bank(s,-2.)[:2],pullup=lambda s:zug(s)[:2])
 # --- Formen je Körperstufe wie auf der Seite, Arme auf der Knochenlinie
 j=np.argsort(-Ws,1)[:,:4]; w=np.take_along_axis(Ws,j,1); w/=w.sum(1,keepdims=True); wi=np.floor(w*255); wi[:,0]+=255-wi.sum(1); Wq=np.zeros_like(Ws); np.put_along_axis(Wq,j,wi/255,1); HB=j[:,0]; mk=beckenmaske(X0,Ws); ST='01345'; d=np.load('w/stufen.npz')
 src=open('ueb_pack.py').read(); a=src.index("# Mittellinie der Arme"); b=src.index("print('Armversatz"); exec(src[a:b])

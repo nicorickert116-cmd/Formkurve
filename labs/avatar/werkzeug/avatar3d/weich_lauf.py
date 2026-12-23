@@ -1,11 +1,12 @@
 """Schulter/Achsel (gelenk.py) und Knie/Ellbogen/Gliedmaßen (weich.py) zusammensetzen -> w/weich_<übung>.npz (Verschiebung im Achsenkreuz des Leitknochens, wie gelenk_*.npz)"""
 import sys,time; NUR_=sys.argv[1:]; sys.argv=['x']
 from weich import *; from weich import arm_,bein,schulter,buegeln,BUS
-import os; ALT_=os.environ.get('BEINE','')            # Ordner mit fertigen Beinen, wenn sich nur Arme und Schultern geändert haben
+import os; ALT_=os.environ.get('BEINE',''); OHNE_=ALT_=='ohne'            # Ordner mit fertigen Beinen, wenn sich nur Arme und Schultern geändert haben
 from concurrent.futures import ProcessPoolExecutor
 def stufe(q):
     name,a=q; t=time.time(); g=np.load(f'w/gelenk_{name}.npz'); Gs,Os,S_=g['G'],g['O'],g['S']; ks=[k for k in range(len(S_)) if not(name=='squat' and k==0)]; X,XM=(ROH if name=='squat' else MITTE)[a],MITTE[a]; Y=np.array([skin(G,O,X,Wq,mk) for G,O in zip(Gs,Os)]); Z=Y+np.einsum('kvij,kvj->kvi',Gs[:,HB],g['C'][a].astype(float)); Zn=Z.copy(); info=[]; N0x=vnorm(XM,T2)
-    if ALT_: lm=(LX>.5)&(X0[:,1]<268); Zn[:,lm]=(Y+np.einsum('kvij,kvj->kvi',Gs[:,HB],np.load(f'{ALT_}/weich_{name}.npz')['C'][a].astype(float)))[:,lm]
+    if OHNE_: lm=(LX>.5)&(X0[:,1]<268); Zn[:,lm]=Y[:,lm]
+    elif ALT_: lm=(LX>.5)&(X0[:,1]<268); Zn[:,lm]=(Y+np.einsum('kvij,kvj->kvi',Gs[:,HB],np.load(f'{ALT_}/weich_{name}.npz')['C'][a].astype(float)))[:,lm]
     for sd in 'lr':
         vs,Ss,gw=schulter(XM,sd,Gs[ks],Os[ks],Z[ks])
         for i,k in enumerate(ks): Zn[k][vs]=Ss[i]*gw[:,None]+Zn[k][vs]*(1-gw[:,None])

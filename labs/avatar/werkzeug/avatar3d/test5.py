@@ -1,9 +1,9 @@
 import subprocess,time,json; from playwright.sync_api import sync_playwright
-s=subprocess.Popen(['python3','-m','http.server','8804','--bind','127.0.0.1'],cwd='/home/claude/m3d/seite4',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); time.sleep(.7)
+s=subprocess.Popen(['python3','-m','http.server','8804','--bind','127.0.0.1'],cwd='/home/claude/m3d/seite5',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); time.sleep(.7)
 try:
     with sync_playwright() as p:
         b=p.chromium.launch(args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']); f=[]
-        for (W,H,S,touch) in ((390,763,2,True),(1280,800,1,False)):
+        for (W,H,S,touch) in ((390,763,1,True),(1000,700,1,False)):
             c=b.new_context(viewport={'width':W,'height':H},device_scale_factor=S,has_touch=touch,is_mobile=touch); pg=c.new_page(); pg.on('console',lambda m:f.append(m.text[:300]) if m.type in('error','warning') and 'GPU stall' not in m.text else None); pg.on('pageerror',lambda e:f.append(str(e))); pg.goto('http://127.0.0.1:8804/'); pg.wait_for_selector('body[data-stufen]',timeout=120000,state='attached'); time.sleep(1.5); n='h' if touch else 'd'
             pg.screenshot(path=f'/tmp/u{n}0.png'); print(n,'Breite',pg.evaluate('[document.documentElement.scrollWidth,innerWidth]'),'Karte',pg.evaluate('avatar.karte()'))
             if touch: pg.click('#grip'); time.sleep(1.2)

@@ -47,6 +47,10 @@ def bein(sd,G,O,A,pol,Rf):
     """Oberschenkel wie abgestimmt (dazu passt die Hose), Unterschenkel vom anatomischen Knie; der Fuß rückt dafür auf dem Boden nach"""
     JA=ALT.J0; H=O[B['thigh_'+sd]]; rH,rK,rA=(JA[B[n+sd]] for n in('thigh_','calf_','foot_')); K=knee(H,A,np.linalg.norm(rK-rH),np.linalg.norm(rA-rK),pol); sx=1 if sd=='l' else -1; fr=np.array([np.sin(np.radians(8))*sx,0,np.cos(np.radians(8))]); it,ic,iF=(B[n+sd] for n in('thigh_','calf_','foot_'))
     G[it]=frame(K-H,pol)@frame(rK-rH,fr).T; O[ic]=H+G[it]@(J0[ic]-J0[it]); L=np.linalg.norm(J0[iF]-J0[ic]); d=A-O[ic]; A=np.array([A[0],A[1],O[ic][2]+np.sqrt(max(L*L-d[0]**2-d[1]**2,0))]); unterschenkel(sd,G,O,A,pol); O[iF]=A; G[iF]=Rf; i=B['ball_'+sd]; O[i]=A+Rf@(J0[i]-J0[iF]); G[i]=Rf
+def bein_bank(sd,sx,G,O,kh=176.,az=33.,fx=-4.):
+    """Auf der Bank: Oberschenkel fast waagerecht und nach außen, Unterschenkel fast senkrecht, Füße flach knapp hinter dem Knie"""
+    it,ic,iF,ib=(B[n+sd] for n in('thigh_','calf_','foot_','ball_')); H=O[it]; L1,L2=np.linalg.norm(J0[ic]-J0[it]),np.linalg.norm(J0[iF]-J0[ic]); dy=kh-H[1]; q=np.sqrt(L1*L1-dy*dy); a=np.radians(az); K=H+np.array([sx*q*np.sin(a),dy,q*np.cos(a)]); y=J0[iF][1]; A=np.array([K[0]+sx*fx,y,K[2]-np.sqrt(max(L2*L2-(kh-y)**2-fx*fx,0))])
+    fr=np.array([np.sin(np.radians(8))*sx,0,np.cos(np.radians(8))]); pl=nz(nz(K-H)+nz(K-A)); G[it]=frame(K-H,pl)@frame(J0[ic]-J0[it],fr).T; G[ic]=frame(A-K,pl)@frame(J0[iF]-J0[ic],fr).T; O[ic]=K; O[iF]=A; Rf=R_(ey,sx*(az-8.)*.75); G[iF]=G[ib]=Rf; O[ib]=A+Rf@(J0[ib]-J0[iF])
 # ---------- Bankdrücken ----------
 BANK=dict(y=157.,griff=126.,zu=48.)
 def bank(s,c=0.):
@@ -54,8 +58,7 @@ def bank(s,c=0.):
     Gp=R_(ex,-90+BANK.get('gam',0.)); loc={'spine_01':R_(ex,2.5),'spine_02':R_(ex,.5),'spine_03':R_(ex,-4.),'neck_01':R_(ex,BANK.get('hals',5.)),'head':R_(ex,2.)}
     for sd,sx in(('l',1),('r',-1)): loc['clavicle_'+sd]=R_(ey,sx*lerp(3.,9.,s))@R_(ez,-sx*lerp(1.,4.,s))
     G,O=kette(Gp,np.array([J0[1][0],BANK['py'],BANK['pz']]),loc)
-    for sd,sx in(('l',1),('r',-1)):
-        A=np.array([sx*112.,J0[B['foot_l']][1],O[B['thigh_l']][2]+128.]); Rf=R_(ey,sx*14.); bein(sd,G,O,A,nz(np.array([sx*.42,.9,.35])),Rf)
+    for sd,sx in(('l',1),('r',-1)): bein_bank(sd,sx,G,O)
     ob=np.array([0,BANK['oben'],BANK['zoben']]); un=np.array([0,BANK['unten']+c,BANK['zunten']]); w=ease(s) if False else s; P_=ob+(un-ob)*w; P_=P_+np.array([0,0,BANK.get('bogen',0.)*np.sin(np.pi*w)])
     inf={}
     for sd,sx in(('l',1),('r',-1)): inf[sd]=arm(sd,G,O,P_+np.array([sx*BANK['griff'],0,0]),np.array([0,.0,1.]),nz(np.array([sx*.62,-.70,.42])))
@@ -67,8 +70,8 @@ def zug(s,dz=None,hy=None):
     be=lerp(2.,13.,s); Gp=R_(ex,-be-4.*(1-s)); loc={'spine_01':R_(ex,lerp(2,-2,s)),'spine_02':R_(ex,lerp(1,-4,s)),'spine_03':R_(ex,lerp(0,-4,s)),'neck_01':R_(ex,lerp(4.,2,s)),'head':R_(ex,lerp(2.,8.,s))}
     for sd,sx in(('l',1),('r',-1)): loc['clavicle_'+sd]=R_(ez,sx*lerp(27.,9.,s))@R_(ey,sx*lerp(0.,8.,s))
     G,O=kette(Gp,np.zeros(3),loc); sch=(O[B['upperarm_l']]+O[B['upperarm_r']])/2; ziel=np.array([0,ZUG['y']-(lerp(ZUG['h0'],ZUG['h1'],s) if hy is None else hy),ZUG['z']-(np.interp(s,ZUG['ds'],ZUG['dz']) if dz is None else dz)]); v=ziel-sch; v[0]=0; O=O+v
-    for sd,sx in(('l',1),('r',-1)):                                    # Hüfte leicht gebeugt, Knie nach hinten angewinkelt
-        th=Gp@R_(ex,-12.)@R_(ez,sx*2.); i,j,k,l=(B[n+sd] for n in('thigh_','calf_','foot_','ball_')); G[i]=th; O[j]=O[i]+th@(J0[j]-J0[i]); G[j]=th@R_(ex,84.)@R_(ey,-sx*3.); O[k]=O[j]+G[j]@(J0[k]-J0[j]); G[k]=G[j]@R_(ex,28.); O[l]=O[k]+G[k]@(J0[l]-J0[k]); G[l]=G[k]
+    for sd,sx in(('l',1),('r',-1)):                                    # Knie locker angewinkelt, Füße hinten fast zusammen, Fußspitzen hängen; links und rechts nicht ganz gleich
+        th=Gp@R_(ex,-9.+sx*1.5)@R_(ez,-sx*2.5); i,j,k,l=(B[n+sd] for n in('thigh_','calf_','foot_','ball_')); G[i]=th; O[j]=O[i]+th@(J0[j]-J0[i]); G[j]=th@R_(ez,-sx*1.5)@R_(ex,71.-sx*5.)@R_(ey,-sx*2.); O[k]=O[j]+G[j]@(J0[k]-J0[j]); G[k]=G[j]@R_(ex,36.)@R_(ey,-sx*4.); O[l]=O[k]+G[k]@(J0[l]-J0[k]); G[l]=G[k]
     P_=np.array([0,ZUG['y'],ZUG['z']]); inf={}
     for sd,sx in(('l',1),('r',-1)): inf[sd]=arm(sd,G,O,P_+np.array([sx*ZUG['griff'],0,0]),np.array([0,0,1.]),nz(np.array([sx*lerp(.9,.55,s),lerp(-.4,-.9,s),lerp(.35,.18,s)])),streck=lerp(4.,16.,s))
     return G,O,P_,inf

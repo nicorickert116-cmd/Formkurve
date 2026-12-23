@@ -2,21 +2,57 @@
    Ein Netz und ein Skelett für alle Körperstufen: 0 schwach, 1 untrainiert, 2 sportlich, 3 sehr muskulös, 4 mehr Körperfett, 5 sehr definiert.
    Form und Haut der Stufen 1 bis 5 stammen aus den Gemini-Drehvideos, Stufe 0 ist aus Stufe 1 weitergerechnet. Die Regler verschieben die Netzpunkte und mischen die Haut:
    Gesamtmuskulatur 0 → 64 → 82 → 100 = Stufe 0 → 1 → 2 → 3 (50 = Durchschnitt), Körperfett 0 → 35 → 100 = Stufe 5 → neutral → 4, Gruppenregler nur an ihrer Muskelgruppe.
-   Übungen: Kniebeuge (avatar.json), Bankdrücken und Klimmzug (uebung.json). */
+   Übungen: Kniebeuge nach einer echten Bewegungsaufnahme (Schleife Bild für Bild), Bankdrücken und Klimmzug über den Weg der Stange bzw. des Körpers mit eigenem Zeitablauf.
+   Alle Daten liegen in koerper.json und uebung.json; gestartet wird erst, wenn alles da ist, damit nie ein halb geladener Körper zu sehen ist. */
 import * as THREE from 'three';
 const $ = i => document.getElementById(i), RAD = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po & Beinbeuger', 'Waden', 'Rumpf', 'Nacken', 'Unterarme'], NG = GROUPS.length, REIHE = [9, 2, 0, 1, 3, 4, 10, 8, 6, 5, 7], gLabel = g => (g === 'Rumpf' ? 'Bauch' : g);
 const UEBUNG = { bench: [1, 0, .5, 0, .55, 0, 0, 0, 0, 0, 0], squat: [0, 0, 0, 0, 0, 1, .8, 0, 0, 0, 0], pullup: [0, 1, .3, .6, 0, 0, 0, 0, 0, .35, .5] };
 const DEF = { muscle: 50, fat: 50, group: 50 }, SPANNE = 60, K1 = 64, K2 = 82;
 const state = { muscle: DEF.muscle, fat: DEF.fat, groups: Object.fromEntries(GROUPS.map(g => [g, DEF.group])), ex: '', sel: null };
-const PFAD = document.body.dataset.pfad || '';
-const J = await (await fetch(PFAD + 'avatar.json')).json(), bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
+const PFAD = (document.body.dataset.pfad || '') + 'v12/', GROESSE = {"koerper.json": 3093908, "uebung.json": 2627532, "studio.jpg": 99003, "muskel.webp": 208260, "haut2.webp": 108978, "licht2.webp": 63370, "haut1.webp": 106136, "licht1.webp": 63244, "haut0.webp": 91374, "licht0.webp": 57982, "haut4.webp": 106888, "licht4.webp": 66478};
+
+/* ---------- Laden mit Fortschritt und Auspacken ---------- */
+const geholt = {}, stand = () => { const s = Object.values(GROESSE).reduce((a, b) => a + b, 0), h = Object.values(geholt).reduce((a, b) => a + b, 0), p = Math.min(99, Math.round(h / s * 100)); $('loadTxt').textContent = `Avatar wird geladen … ${p} %`; };
+async function holen(name, versuch = 0) {
+  try {
+    const a = await fetch(PFAD + name); if (!a.ok) throw new Error(name + ' ' + a.status); geholt[name] = 0;
+    if (!a.body || !a.body.getReader) { const b = await a.blob(); geholt[name] = GROESSE[name] || 0; stand(); return b; }
+    const l = a.body.getReader(), t = []; for (;;) { const { done, value } = await l.read(); if (done) break; t.push(value); geholt[name] += value.length; stand(); } return new Blob(t, { type: a.headers.get('content-type') || '' });
+  } catch (e) { if (versuch > 2) throw e; await new Promise(f => setTimeout(f, 700 * (versuch + 1))); return holen(name, versuch + 1); }
+}
+const ausText = s => { if (Uint8Array.fromBase64) return Uint8Array.fromBase64(s); const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
+const entpacken = async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+function netzplan(tri, n) {                                                 // Reihenfolge der Netzpunkte und je Punkt bis zu drei Vorhersagen aus schon bekannten Nachbarn (wie netzpack.py)
+  const m = tri.length / 3, g = new Int32Array(n + 1), z = new Int32Array(3 * m), o = new Int32Array(n).fill(-1), F = new Int32Array(n), W = new Int32Array(9 * n).fill(-1); let k = 0;
+  for (let i = 0; i < 3 * m; i++) g[tri[i] + 1]++; for (let i = 0; i < n; i++) g[i + 1] += g[i]; const f = g.slice(0, n); for (let t = 0; t < m; t++) for (let e = 0; e < 3; e++) z[f[tri[3 * t + e]]++] = t;
+  for (let s = 0; s < n; s++) { if (o[s] >= 0) continue; o[s] = k; F[k++] = s; for (let h = k - 1; h < k; h++) { const u = F[h]; for (let q = g[u]; q < g[u + 1]; q++) for (let e = 0; e < 3; e++) { const w = tri[3 * z[q] + e]; if (o[w] < 0) { o[w] = k; F[k++] = w; } } } }
+  for (let h = 0; h < n; h++) { const v = F[h], ov = h; let c = 0;
+    for (let q = g[v]; q < g[v + 1]; q++) { const t = z[q]; let i = 0; while (tri[3 * t + i] !== v) i++; const a = tri[3 * t + (i + 1) % 3], b = tri[3 * t + (i + 2) % 3];
+      if (o[a] < ov && o[b] < ov && c < 3) for (let p = g[a]; p < g[a + 1]; p++) { const r = z[p]; if (r === t) continue; const x = tri[3 * r], y = tri[3 * r + 1], w = tri[3 * r + 2]; if (x === b || y === b || w === b) { const d = x !== a && x !== b ? x : y !== a && y !== b ? y : w; if (o[d] < ov) { W[9 * h + 3 * c] = a; W[9 * h + 3 * c + 1] = b; W[9 * h + 3 * c + 2] = d; c++; } break; } } }
+    if (!c) for (let q = g[v]; q < g[v + 1]; q++) for (let e = 0; e < 3; e++) { const w = tri[3 * z[q] + e]; if (o[w] < ov && c < 3) { let neu = true; for (let j = 0; j < c; j++) if (W[9 * h + 3 * j] === w) neu = false; if (neu) { W[9 * h + 3 * c] = W[9 * h + 3 * c + 1] = W[9 * h + 3 * c + 2] = w; c++; } } } }
+  return { F, W };
+}
+const PLAN = {}, TYP = { i1: Int8Array, i2: Int16Array, u1: Uint8Array, u2: Uint16Array, f4: Float32Array };
+async function auspacken(name, blob) {
+  const P = JSON.parse(await (blob || await holen(name)).text()), roh = await entpacken(ausText(P.daten)), A = {}; P.daten = null; let o = 0;
+  for (const [was, art, netz, n, m, e, typ, fein] of P.liste) {
+    if (art === 'n' || art === 'f') PLAN[netz] ??= netz === 'netz' ? netzplan(A.idx.map(i => A.von[i]), n) : netzplan(A.hi, n);
+    const a = new TYP[typ](n * m), q = n * m, D = new Int32Array(n), modal = m > 3 && m % 3 === 0 && /form$|^hc$|^hsc/.test(was), f = fein || 1, { F, W } = PLAN[netz] || {};
+    for (let c = 0; c < m; c++) { const b = o + c * n, ziel = modal ? (c / 3 | 0) * 3 * n + c % 3 : c, st = modal ? 3 : m; let vor = 0;
+      for (let h = 0; h < n; h++) { let z = roh[b + h]; if (e > 1) z += roh[b + q + h] * 256; if (e > 2) z += roh[b + 2 * q + h] * 65536; z = z & 1 ? -(z + 1) / 2 : z / 2; let v = h;
+        if (art === 'd') z = vor += z; else if (art !== 'r') { v = F[h]; if (art === 'n') { const k = 9 * h; if (W[k] >= 0) { let s = D[W[k]] + D[W[k + 1]] - D[W[k + 2]]; if (W[k + 3] >= 0) { s += D[W[k + 3]] + D[W[k + 4]] - D[W[k + 5]]; if (W[k + 6] >= 0) { s += D[W[k + 6]] + D[W[k + 7]] - D[W[k + 8]]; s = Math.floor(s / 3 + .5); } else s = Math.floor(s / 2 + .5); } z += s; } D[v] = z; } }
+        a[ziel + st * v] = z * f; } }
+    o += e * q; A[was] = a; }
+  return { K: P.kopf, A };
+}
+const [KO, UEROH, ...BILD] = await Promise.all(['koerper.json', 'uebung.json', 'studio.jpg', 'muskel.webp', 'haut2.webp', 'licht2.webp', 'haut1.webp', 'licht1.webp', 'haut0.webp', 'licht0.webp', 'haut4.webp', 'licht4.webp'].map((n, i) => i ? holen(n) : auspacken(n)));
 
 /* ---------- Körper: Punkte der Stufe 2 und Verschiebung zu den Stufen 1, 3, 4, 5 ---------- */
-const reader = b => { let o = 0; return (T, n) => { const a = new T(b, o, n); o += a.byteLength + 3 & ~3; return a; }; };
-const { nu, nv, nt, nb, hn, ht, K, K16, KS, KS16 } = J; let rd = reader(bytes(J.body));
-let S = null, UE = null;                                                  // Daten der Stufen 0, 1, 3, 4, 5 (stufen.json) und der Übungen (uebung.json), kommen nach dem ersten Bild
-const q16 = rd(Uint16Array, nu * 3), gm = rd(Uint8Array, nu * NG), fl = rd(Uint8Array, nu * 4), feld = rd(Uint8Array, nu * NG), von = rd(Uint16Array, nv), uv = rd(Uint16Array, nv * 2), ski = rd(Uint8Array, nv * 4), wgt = rd(Uint8Array, nv * 4), idx = rd(Uint16Array, nt * 3);
+const J = KO.K.J, A = KO.A, { nu, nv, nt, nb, hn, ht, K, KS } = J, TU = KO.K.tuch, UB0 = await auspacken('uebung.json', UEROH); TU.q = TU.q.map(x => x.flat()); TU.o = TU.o.map(x => x.flat());
+let UE = null;
+const { q16, gm, fl, feld, von, idx } = A, uv = new Uint16Array(nv * 2), ski = new Uint8Array(nv * 4), wgt = new Uint8Array(nv * 4), erst = new Int32Array(nu).fill(-1);
+for (let i = nv - 1; i >= 0; i--) erst[von[i]] = i; for (let i = 0, d = 0; i < nv; i++) { const u = von[i], z = erst[u] === i ? A.uv : A.uv2, k = erst[u] === i ? u : d++; uv[2 * i] = z[2 * k]; uv[2 * i + 1] = z[2 * k + 1]; for (let c = 0; c < 4; c++) { ski[4 * i + c] = A.ski[4 * u + c]; wgt[4 * i + c] = A.wgt[4 * u + c]; } }
 const x2 = new Float32Array(nu * 3), xu = new Float32Array(nu * 3), nn = new Float32Array(nu * 3), wu = new Float32Array(nu * 3), idu = Uint16Array.from(idx, i => von[i]);
 for (let i = 0; i < nu * 3; i++) x2[i] = J.lo[i % 3] + q16[i] / 65535 * (J.hi[i % 3] - J.lo[i % 3]);
 const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), stu = new Float32Array(nv * 3), fest = new Uint8Array(nv * 4);
@@ -41,20 +77,22 @@ function gesamt() {
   GW[3] = f < 35 ? 0 : f < 50 ? .25 * (f - 35) / 15 : .25 + 1.65 * (f - 50) / 50; GW[4] = clamp((35 - f) / 35, 0, 1) * (.25 + .75 * clamp(u / 2, 0, 1));   // ein schwacher Körper wird durch wenig Fett dünn, nicht muskulös
 }
 const LEER = {};                                                           // Schlüsselhaltungen: Verschiebung und Flächenrichtung je Netzpunkt, erst bei Bedarf gerechnet
-function gelenkDaten(g) {                                                   // aus uebung.json: wenige Grundformen, daraus jede Haltung und Körperstufe
-  g.idx = new Uint16Array(bytes(g.idx)); g.f16 = new Int16Array(bytes(g.f16)); g.f8 = new Int8Array(bytes(g.f8)); g.koef = new Float32Array(bytes(g.koef)); g.n = g.s.length; const drin = new Uint8Array(nu); for (const v of g.idx) drin[v] = 1;
-  const t = []; for (let i = 0; i < nt * 3; i += 3) if (drin[idu[i]] || drin[idu[i + 1]] || drin[idu[i + 2]]) t.push(idu[i], idu[i + 1], idu[i + 2]); g.tri = Uint16Array.from(t); g.naht = []; const zu = new Int32Array(nu).fill(-1); g.idx.forEach((v, i) => { zu[v] = i; }); for (let i = 0; i < nv; i++) if (zu[von[i]] >= 0) g.naht.push(i, zu[von[i]]);
-  g.pkt = Uint16Array.from(new Set(t)); g.taste = g.s.map(() => ({ k: new THREE.BufferAttribute(new Int16Array(nv * 4), 4, true), n: new THREE.BufferAttribute(new Int8Array(nv * 4), 4, true), alt: true })); return g;
+function gelenkDaten(g, name) {                                             // wenige Grundformen, daraus jede Schlüsselhaltung und Körperstufe
+  const D = UB0.A; g.form = D[name + '.form']; const da = D[name + '.da'], ob = D.oben; g.koef = new Float32Array(g.koef); g.n = g.s.length; g.idx = []; for (let v = 0; v < nu; v++) if (da[v]) g.idx.push(v); g.idx = Uint16Array.from(g.idx); g.ort = g.quat.map((q, j) => kette(q, g.p[j]));
+  const t = []; for (let i = 0; i < nt * 3; i += 3) if (da[idu[i]] || da[idu[i + 1]] || da[idu[i + 2]]) t.push(idu[i], idu[i + 1], idu[i + 2]); g.tri = Uint16Array.from(t); g.pkt = Uint16Array.from(new Set(t));
+  g.naht = [[], []]; for (let i = 0; i < nv; i++) if (da[von[i]]) g.naht[ob[von[i]] ? 1 : 0].push(i); g.naht = g.naht.map(x => Uint16Array.from(x)); g.taste = g.s.map(() => ({ k: new Int16Array(nv * 3), n: new Int8Array(nv * 3), alt: true, nr: 0 })); return g;
 }
-const erst = new Int32Array(nu).fill(-1); for (let i = nv - 1; i >= 0; i--) erst[von[i]] = i;
-const gY = new Float32Array(nu * 3), gN = new Float32Array(nu * 3), gM = new Float32Array(nu * 3), gC = new Float32Array(nu * 3), GMAX = 60;
+function kette(q, p) {                                                      // Gelenkorte aus den Drehungen (Welt) und dem Ort des Beckens
+  const o = new Float32Array(nb * 3); for (let i = 0; i < nb; i++) { const e = J.eltern[i]; if (i === J.becken || e < 0) { for (let c = 0; c < 3; c++) o[3 * i + c] = i === J.becken ? p[c] : J.bind[3 * i + c]; continue; }
+    qa.set(q[4 * e], q[4 * e + 1], q[4 * e + 2], q[4 * e + 3]).normalize(); tv.set(J.bind[3 * i] - J.bind[3 * e], J.bind[3 * i + 1] - J.bind[3 * e + 1], J.bind[3 * i + 2] - J.bind[3 * e + 2]).applyQuaternion(qa); o[3 * i] = o[3 * e] + tv.x; o[3 * i + 1] = o[3 * e + 1] + tv.y; o[3 * i + 2] = o[3 * e + 2] + tv.z; }
+  return o;
+}
+let tastNr = 0; const gY = new Float32Array(nu * 3), gN = new Float32Array(nu * 3), gM = new Float32Array(nu * 3), gC = new Float32Array(nu * 3), GMAX = 60;
 function gelenkTaste(g, j) {
-  const T = g.taste[j]; if (!T.alt) return; T.alt = false; const m = g.idx.length, R = g.r, a16 = g.n16, k0 = g.koef, L = g.n * R, o = j * R, f3 = GW[3] / 1.5, c = new Float32Array(R), M = new Float32Array(nb * 9);
+  const T = g.taste[j]; if (!T.alt) return; T.alt = false; T.nr = ++tastNr; const m = g.idx.length, R = g.r, k0 = g.koef, L = g.n * R, o = j * R, f3 = GW[3] / 1.5, c = new Float32Array(R), M = new Float32Array(nb * 9);
   for (let i = 0; i < nb; i++) { qa.fromArray(g.quat[j], 4 * i).normalize(); const e = m4.makeRotationFromQuaternion(qa).elements, z = 9 * i; M[z] = e[0]; M[z + 1] = e[4]; M[z + 2] = e[8]; M[z + 3] = e[1]; M[z + 4] = e[5]; M[z + 5] = e[9]; M[z + 6] = e[2]; M[z + 7] = e[6]; M[z + 8] = e[10]; }
   gC.fill(0);
-  for (let i = 0; i < m; i++) { const v = 3 * g.idx[i], w0 = wu[v], w1 = wu[v + 1], w3 = wu[v + 2]; let x = 0, y = 0, z = 0;
-    for (let r = 0; r < R; r++) { const q = k0[o + r] + (S ? w0 * k0[L + o + r] + w1 * k0[2 * L + o + r] + w3 * k0[3 * L + o + r] + f3 * k0[4 * L + o + r] : 0); if (r < a16) { const p = 3 * (r * m + i); x += q * g.f16[p]; y += q * g.f16[p + 1]; z += q * g.f16[p + 2]; } else { const p = 3 * ((r - a16) * m + i); x += q * g.f8[p]; y += q * g.f8[p + 1]; z += q * g.f8[p + 2]; } }
-    gC[v] = x; gC[v + 1] = y; gC[v + 2] = z; }
+  for (let r = 0; r < R; r++) { const a = k0[o + r], b0 = k0[L + o + r], b1 = k0[2 * L + o + r], b3 = k0[3 * L + o + r], ft = f3 * k0[4 * L + o + r], Q = g.form, z = r * 3 * nu; for (let i = 0; i < m; i++) { const v = 3 * g.idx[i], q = a + wu[v] * b0 + wu[v + 1] * b1 + wu[v + 2] * b3 + ft, p = z + v; gC[v] += q * Q[p]; gC[v + 1] += q * Q[p + 1]; gC[v + 2] += q * Q[p + 2]; } }
   // Fläche in dieser Haltung: Knochenverformung und Verschiebung, daraus die Flächenrichtung
   const P = g.ort; for (const u of g.pkt) { const v = 3 * u, e = 4 * erst[u], h = 9 * ski[e], X = xu[v], Y = xu[v + 1], Z = xu[v + 2], a = nn[v], b = nn[v + 1], d = nn[v + 2]; let x = 0, y = 0, z = 0, na = 0, nb_ = 0, nc = 0;
     for (let q = 0; q < 4; q++) { const w = wgt[e + q] / 255; if (!w) continue; const B = ski[e + q], n = 9 * B, l = 3 * B, X0 = X - J.bind[l], Y0 = Y - J.bind[l + 1], Z0 = Z - J.bind[l + 2]; x += w * (M[n] * X0 + M[n + 1] * Y0 + M[n + 2] * Z0 + P[j][l]); y += w * (M[n + 3] * X0 + M[n + 4] * Y0 + M[n + 5] * Z0 + P[j][l + 1]); z += w * (M[n + 6] * X0 + M[n + 7] * Y0 + M[n + 8] * Z0 + P[j][l + 2]);
@@ -62,18 +100,18 @@ function gelenkTaste(g, j) {
     const cx = gC[v], cy = gC[v + 1], cz = gC[v + 2]; gY[v] = x + M[h] * cx + M[h + 1] * cy + M[h + 2] * cz; gY[v + 1] = y + M[h + 3] * cx + M[h + 4] * cy + M[h + 5] * cz; gY[v + 2] = z + M[h + 6] * cx + M[h + 7] * cy + M[h + 8] * cz; gM[v] = na; gM[v + 1] = nb_; gM[v + 2] = nc; gN[v] = gN[v + 1] = gN[v + 2] = 0; }
   const t = g.tri; for (let f = 0; f < t.length; f += 3) { const i = t[f] * 3, l = t[f + 1] * 3, k = t[f + 2] * 3, ax = gY[l] - gY[i], ay = gY[l + 1] - gY[i + 1], az = gY[l + 2] - gY[i + 2], bx = gY[k] - gY[i], by = gY[k + 1] - gY[i + 1], bz = gY[k + 2] - gY[i + 2], x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx;
     gN[i] += x; gN[i + 1] += y; gN[i + 2] += z; gN[l] += x; gN[l + 1] += y; gN[l + 2] += z; gN[k] += x; gN[k + 1] += y; gN[k + 2] += z; }
-  const K = T.k.array, N = T.n.array, Z = g.naht, fk = 32767 / GMAX;
-  for (let i = 0; i < Z.length; i += 2) { const p = 4 * Z[i], v = 3 * g.idx[Z[i + 1]], x = gC[v], y = gC[v + 1], z = gC[v + 2], h = 9 * ski[p], l = 1 / (Math.sqrt(gN[v] * gN[v] + gN[v + 1] * gN[v + 1] + gN[v + 2] * gN[v + 2]) || 1), g0 = Math.min(Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) / .15, 1) * (1 - fest[p + 1] / 255) * 63.5, dx = gN[v] * l - gM[v], dy = gN[v + 1] * l - gM[v + 1], dz = gN[v + 2] * l - gM[v + 2];
-    K[p] = clamp(x * fk, -32767, 32767); K[p + 1] = clamp(y * fk, -32767, 32767); K[p + 2] = clamp(z * fk, -32767, 32767); N[p] = clamp((M[h] * dx + M[h + 3] * dy + M[h + 6] * dz) * g0, -127, 127); N[p + 1] = clamp((M[h + 1] * dx + M[h + 4] * dy + M[h + 7] * dz) * g0, -127, 127); N[p + 2] = clamp((M[h + 2] * dx + M[h + 5] * dy + M[h + 8] * dz) * g0, -127, 127); }
-  T.k.needsUpdate = T.n.needsUpdate = true;
+  const K = T.k, N = T.n, fk = 32767 / GMAX;
+  for (const Z of g.naht) for (let i = 0; i < Z.length; i++) { const p = 4 * Z[i], P3 = 3 * Z[i], v = 3 * von[Z[i]], x = gC[v], y = gC[v + 1], z = gC[v + 2], h = 9 * ski[p], l = 1 / (Math.sqrt(gN[v] * gN[v] + gN[v + 1] * gN[v + 1] + gN[v + 2] * gN[v + 2]) || 1), g0 = Math.min(Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) / .15, 1) * (1 - fest[p + 1] / 255) * 63.5, dx = gN[v] * l - gM[v], dy = gN[v + 1] * l - gM[v + 1], dz = gN[v + 2] * l - gM[v + 2];
+    K[P3] = clamp(x * fk, -32767, 32767); K[P3 + 1] = clamp(y * fk, -32767, 32767); K[P3 + 2] = clamp(z * fk, -32767, 32767); N[P3] = clamp((M[h] * dx + M[h + 3] * dy + M[h + 6] * dz) * g0, -127, 127); N[P3 + 1] = clamp((M[h + 1] * dx + M[h + 4] * dy + M[h + 7] * dz) * g0, -127, 127); N[P3 + 2] = clamp((M[h + 2] * dx + M[h + 5] * dy + M[h + 8] * dz) * g0, -127, 127); }
 }
-let gAkt = null, gTeil = -1;                                                // gerade angelegte Übung und Abschnitt
-function gelenke(g, s) {                                                    // zwei Nachbarhaltungen anlegen und dazwischen gleiten
-  if (!g || s <= 0 && g.s[0] === 0 && !zeig) { KW.value.set(0, 0); return; } let i = 0; while (i < g.n - 2 && s > g.s[i + 1]) i++; gelenkTaste(g, i); gelenkTaste(g, i + 1);
-  if (gAkt !== g || gTeil !== i) { gAkt = g; gTeil = i; geo.setAttribute('k0', g.taste[i].k); geo.setAttribute('k1', g.taste[i + 1].k); geo.setAttribute('n0', g.taste[i].n); geo.setAttribute('n1', g.taste[i + 1].n); }
-  const u = clamp((s - g.s[i]) / (g.s[i + 1] - g.s[i]), 0, 1); KW.value.set(1 - u, u);
+/* Zwei Fächer im Punktspeicher: Haltung j liegt in Fach j & 1. Beine und Arme haben eigene Wege (sb, sa), weil die Arme mit Verzögerung nachschwingen */
+const FACH = [0, 1].map(i => ({ k: at(geo, 'k' + i, new Int16Array(nv * 4), 4, true), n: at(geo, 'n' + i, new Int8Array(nv * 4), 4, true), nr: [-1, -1] })); let gAkt = null;
+function gelenke(g, sb, sa = sb) {
+  if (gAkt !== g) { gAkt = g; for (const F of FACH) { F.k.array.fill(0); F.n.array.fill(0); F.nr = [-1, -1]; F.k.needsUpdate = F.n.needsUpdate = true; } if (g) for (const F of FACH) for (const i of g.naht[1]) F.k.array[4 * i + 3] = 32767; } if (!g) { KW.value.set(0, 0, 0, 0); return; }
+  [sb, sa].forEach((s, c) => { let i = 0; while (i < g.n - 2 && s > g.s[i + 1]) i++; const u = clamp((s - g.s[i]) / (g.s[i + 1] - g.s[i]), 0, 1), w = [1 - u, u];
+    for (const j of [i, i + 1]) { const F = FACH[j & 1]; KW.value.setComponent(2 * c + (j & 1), w[j - i]); gelenkTaste(g, j); const T = g.taste[j]; if (F.nr[c] === T.nr) continue; F.nr[c] = T.nr; const Z = g.naht[c], K = F.k.array, N = F.n.array; for (let q = 0; q < Z.length; q++) { const a = 4 * Z[q], b = 3 * Z[q]; K[a] = T.k[b]; K[a + 1] = T.k[b + 1]; K[a + 2] = T.k[b + 2]; N[a] = T.n[b]; N[a + 1] = T.n[b + 1]; N[a + 2] = T.n[b + 2]; } F.k.needsUpdate = F.n.needsUpdate = true; } });
 }
-const gelenkVorrat = () => { const g = zeig ? UE[zeig].gelenk : UE && UE.squat.gelenk; if (g) { const j = g.taste.findIndex(t => t.alt); if (j >= 0) gelenkTaste(g, j); } };      // die übrigen Haltungen nach und nach, je Bild eine
+const gelenkVorrat = () => { for (const e of zeig ? [zeig] : ['squat', 'bench', 'pullup']) { const g = UE[e].gelenk, j = g.taste.findIndex(t => t.alt); if (j >= 0) return gelenkTaste(g, j); } };      // Haltungen nach und nach im Voraus, je Bild eine
 function korrektur(qp) {                                                    // Zusatz dreht sich oben mit dem Becken, unten mit dem Oberschenkel
   const ql = bones[J.schenkel[0]].quaternion, qr = bones[J.schenkel[1]].quaternion, rel = zeig ? qa.copy(bones[J.becken].quaternion).invert() : null;
   for (let i = 0; i < hn * 3; i += 3) { const u = clamp((hr[i + 1] - 235) / 75, 0, 1), o = u * u * (3 - 2 * u); kv.set(hkor[i], hkor[i + 1], hkor[i + 2]); if (o < 1) { kw_.copy(kv).applyQuaternion(hr[i] > 0 ? ql : qr); if (rel) kw_.applyQuaternion(rel); } if (!zeig) kv.applyQuaternion(qp); if (o < 1) kv.lerp(kw_, 1 - o); hp[i] += kv.x; hp[i + 1] += kv.y; hp[i + 2] += kv.z; }
@@ -103,32 +141,36 @@ function koerper() {
   if (S) S.hst.forEach((S, s) => {
     let da = false; const g = s < 3 ? null : Math.min(GW[s], 1); for (let i = 0; i < hn && !da; i++) da = (s < 3 ? hw[3 * i + s] : g) > 1e-4;
     S.an = da; if (!da) return; const N3 = hn * 3;
-    for (let i = 0; i < N3; i++) { const w = s < 3 ? hw[3 * (i / 3 | 0) + s] : g; S.mw[i] = S.m[i] * w; for (let k = 0; k < KS; k++) S.cw[k * N3 + i] = (k < KS16 ? S.c16[k * N3 + i] / 32767 : S.c8[(k - KS16) * N3 + i] / 127) * w; }
+    for (let i = 0; i < N3; i++) { const w = s < 3 ? hw[3 * (i / 3 | 0) + s] : g; S.mw[i] = S.m[i] * w; for (let k = 0; k < KS; k++) S.cw[k * N3 + i] = S.c[k * N3 + i] * w; }
   });
-  for (let i = 0; i < hn; i++) for (let c = 0; c < 2; c++) { const o = 2 * i + c, b = hao[o], A = S && S.hao; if (zeig) { ha[o] = UE[zeig].hao[i]; continue; } let v = b; if (A) for (let s = 0; s < NS; s++) v += (s < 3 ? hw[3 * i + s] : Math.min(GW[s], 1)) * (A[s][o] - b); ha[o] = clamp(v, 0, 255); }
-  if (UE) for (const e of ['squat', 'bench', 'pullup']) for (const t of UE[e].gelenk.taste) t.alt = true;
+  for (let i = 0; i < hn; i++) for (let c = 0; c < 2; c++) { const o = 2 * i + c, b = hao[o], A = S && S.hao; if (zeig) { ha[o] = UE[zeig].hao[i]; continue; } let v = b; if (A) for (let s = 0; s < NS; s++) v += (s < 3 ? hw[3 * i + s] : Math.min(GW[s], 1)) * A[s][o]; ha[o] = clamp(v, 0, 255); }
+  for (const e of ['squat', 'bench', 'pullup']) for (const t of UE[e].gelenk.taste) t.alt = true;
   if (UE) { const F = UE.farbe, w = GW.map(x => Math.min(x, 1)), k = 1 / Math.max(1, w.reduce((a, b) => a + b, 0) * .8), l = c => { const b = Math.log(F[0][c]); let v = b; for (let s = 0; s < NS; s++) v += k * w[s] * (Math.log(F[s + 1][c]) - b); return Math.exp(v); }; SAU.value.set(l(0), l(1), l(2)); }
   aA.needsUpdate = true; hautNeu = hoseNeu = true; bild = [-1, -1, -1];
 }
 
 /* ---------- Bewegung (Knochen je Bild) ---------- */
-const quat = new Int16Array(bytes(J.quat)), ort = new Float32Array(bytes(J.ort)), koef = new Float32Array(bytes(J.koef)), nf = J.bilder;
 const kinder = J.arme.map(a => { const r = [a]; for (let i = 0; i < nb; i++) if (i !== a && r.includes(J.eltern[i])) r.push(i); return r; });
 
 /* ---------- Hose ---------- */
-rd = reader(bytes(J.hose));
-const hr = rd(Float32Array, hn * 3), hz = rd(Float32Array, hn * 4), hgm = rd(Uint8Array, hn * NG), hnah = rd(Uint16Array, hn * 3), hi = rd(Uint16Array, ht * 3), hm = rd(Float32Array, hn * 3), hc = rd(Int16Array, hn * 3 * K16), hd = rd(Int8Array, hn * 3 * (K - K16)), hao = rd(Uint8Array, hn * 2);
+const { hr, hz, hgm, hnah, hi, hm, hc, hao } = A;
 const hp = new Float32Array(hn * 3), hnm = new Float32Array(hn * 3), hf = new Float32Array(hn), ha = new Uint8Array(hn * 2), hw = new Float32Array(hn * 3), hkor = new Float32Array(hn * 3); let korr = false; const kv = new THREE.Vector3(), kw_ = new THREE.Vector3(), hg = new THREE.BufferGeometry();
 const aP = at(hg, 'position', hp, 3), aN = at(hg, 'normal', hnm, 3), aF = at(hg, 'falte', hf, 1), aA = at(hg, 'offen2', ha, 2, true); at(hg, 'ruhe', hr, 3); at(hg, 'zone', hz, 4); hg.setIndex(new THREE.BufferAttribute(hi, 1));
 for (const a of [aP, aN, aF, bP, bN, bS]) a.setUsage(THREE.DynamicDrawUsage);
+const hoP = new Float32Array(hn), hoL = new Float32Array(hn); for (let i = 0; i < hn; i++) { let u = clamp((hr[3 * i + 1] - 235) / 75, 0, 1); hoP[i] = u * u * (3 - 2 * u); u = clamp((hr[3 * i] + 10) / 20, 0, 1); hoL[i] = u * u * (3 - 2 * u); }     // Anteil Becken, Anteil linker Oberschenkel
 let hoseNeu = true; const grad = new Float32Array(hn); for (const i of hi) grad[i] += 2;
-function hose(a, b, t) {
-  hp.set(hm);
-  for (let k = 0; k < K; k++) { const grob = k < K16, c = (koef[a * K + k] * (1 - t) + koef[b * K + k] * t) / (grob ? 32767 : 127), o = (grob ? k : k - K16) * hn * 3; if (Math.abs(c) < 1e-6) continue; if (grob) for (let i = 0; i < hn * 3; i++) hp[i] += hc[o + i] * c; else for (let i = 0; i < hn * 3; i++) hp[i] += hd[o + i] * c; }
-  if (S) S.hst.forEach((h, s) => { if (!h.an) return; const N3 = hn * 3; for (let i = 0; i < N3; i++) hp[i] += h.mw[i]; for (let k = 0; k < KS; k++) { const c = S.koef[s][a * KS + k] * (1 - t) + S.koef[s][b * KS + k] * t, o = k * N3; if (Math.abs(c) > 1e-5) for (let i = 0; i < N3; i++) hp[i] += h.cw[o + i] * c; } });
-  if (korr) korrektur(bones[J.becken].quaternion);
-  stoffflaeche();
+function hose(s) {                                                         // Stoff zur Tiefe s, danach an die wirkliche Haltung von Becken und Oberschenkeln angelegt
+  let a = 0; while (a < TU.s.length - 2 && s > TU.s[a + 1]) a++; const b = a + 1, t = clamp((s - TU.s[a]) / (TU.s[b] - TU.s[a]), 0, 1), N3 = hn * 3; hp.set(hm);
+  for (let k = 0; k < K; k++) { const c = TU.koef[a][k] * (1 - t) + TU.koef[b][k] * t, o = k * N3; if (Math.abs(c) < 1e-7) continue; for (let i = 0; i < N3; i++) hp[i] += hc[o + i] * c; }
+  S.hst.forEach((h, e) => { if (!h.an) return; for (let i = 0; i < N3; i++) hp[i] += h.mw[i]; for (let k = 0; k < KS; k++) { const c = S.koef[e][a][k] * (1 - t) + S.koef[e][b][k] * t, o = k * N3; if (Math.abs(c) > 1e-7) for (let i = 0; i < N3; i++) hp[i] += h.cw[o + i] * c; } });
+  [J.becken, ...J.schenkel].forEach((B, k) => { qa.fromArray(TU.q[a], 4 * k).normalize(); qb.fromArray(TU.q[b], 4 * k).normalize(); qa.slerp(qb, t).invert().premultiply(bones[B].quaternion); tv.set(-(TU.o[a][3 * k] * (1 - t) + TU.o[b][3 * k] * t), -(TU.o[a][3 * k + 1] * (1 - t) + TU.o[b][3 * k + 1] * t), -(TU.o[a][3 * k + 2] * (1 - t) + TU.o[b][3 * k + 2] * t)).applyQuaternion(qa).add(bones[B].position); HM[k].makeRotationFromQuaternion(qa).setPosition(tv); });
+  anlegenAn(HM[0], HM[1], HM[2]); if (korr) korrektur(bones[J.becken].quaternion); stoffflaeche();
 }
+const HM = [0, 1, 2].map(() => new THREE.Matrix4());
+function anlegenAn(P, L, Q) {                                               // Stoffpunkte: oben mit dem Becken, unten mit den Oberschenkeln
+  const p = P.elements, l = L.elements, r = Q.elements, m = new Float64Array(12); for (let i = 0; i < hn; i++) { const a = hoP[i], b = (1 - a) * hoL[i], c = 1 - a - b, v = 3 * i, x = hp[v], y = hp[v + 1], z = hp[v + 2]; for (let k = 0; k < 12; k++) m[k] = a * p[KK[k]] + b * l[KK[k]] + c * r[KK[k]]; hp[v] = m[0] * x + m[1] * y + m[2] * z + m[3]; hp[v + 1] = m[4] * x + m[5] * y + m[6] * z + m[7]; hp[v + 2] = m[8] * x + m[9] * y + m[10] * z + m[11]; }
+}
+const KK = [0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14];
 function stoffflaeche() {                                                    // Normalen und Falten des Stoffs
   hnm.fill(0); hf.fill(0);
   for (let f = 0; f < ht * 3; f += 3) {
@@ -148,10 +190,10 @@ function stoffflaeche() {                                                    // 
 
 /* ---------- Licht und Farben ---------- */
 const r = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true, powerPreference: 'high-performance' }); r.outputColorSpace = THREE.LinearSRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.autoClear = false;
-const tl = new THREE.TextureLoader(), lade = async u => { const t = await tl.loadAsync(PFAD + u); t.colorSpace = THREE.NoColorSpace; return t; };
-const [bg, mus, haut2, licht2] = await Promise.all(['studio.jpg', 'muskel.webp', 'haut2.webp', 'licht2.webp'].map(lade));
+const lade = async b => { const u = URL.createObjectURL(b), i = new Image(); i.src = u; await i.decode(); const t = new THREE.Texture(i); t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; t.onUpdate = () => URL.revokeObjectURL(u); return t; };
+const [bg, mus, haut2, licht2, ...b104] = await Promise.all(BILD.map(lade));
 mus.anisotropy = 8;
-const half = new Uint16Array(bytes(J.mc)), R = J.mcR;
+const R = J.mcR, half = new Uint16Array(2 * R * R * 4); for (let i = 0; i < 2 * R * R; i++) { for (let c = 0; c < 3; c++) half[4 * i + c] = A.mc[3 * i + c]; half[4 * i + 3] = 15360; }
 const kugel = [0, 1].map(i => { const t = new THREE.DataTexture(half.slice(i * R * R * 4, (i + 1) * R * R * 4), R, R, THREE.RGBAFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; });
 
 /* Glanz und Kontrast des Lichts gehören zur Körperstufe: Lichtkugel und Höhenverlauf mitmischen */
@@ -164,7 +206,7 @@ function lichtmischung() {
 }
 
 /* Haut und Verdeckung für die aktuelle Reglerstellung: einmal je Änderung in eine Textur gemischt */
-const stufen = [null, null, null, null, null], NR = ['0', '1', '3', '4', '5']; let hautNeu = true;
+const stufen = [[b104[2], b104[3]], [b104[0], b104[1]], null, [b104[4], b104[5]], null], NR = ['0', '1', '3', '4', '5']; let hautNeu = true;
 const ziel = n => { const t = new THREE.WebGLRenderTarget(n, n, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 8 }); return t; }, zA = ziel(2048), zO = ziel(1024);
 const UM = { t2: { value: null }, t0: { value: null }, t1: { value: null }, t3: { value: null }, tf: { value: null }, wf: { value: 0 }, gw: { value: new THREE.Vector3() }, off: { value: new THREE.Vector2() }, flach: { value: 0 }, ao: { value: 0 } };
 const mm = new THREE.ShaderMaterial({ uniforms: UM, depthTest: false, depthWrite: false, side: THREE.DoubleSide, vertexShader: `attribute vec3 stu; uniform vec2 off; uniform vec3 gw; uniform float flach; varying vec2 u; varying vec3 s; void main(){ u=uv; s=flach>.5?gw:stu; gl_Position=vec4(uv*2.-1.+off,0.,1.); }`,
@@ -182,11 +224,9 @@ function haut() {
   }
   r.setRenderTarget(null); hautNeu = false;
 }
-async function ladeStufen() {
-  const D = await (await fetch(PFAD + 'stufen.json')).json(), f = reader(bytes(D.form)), h = reader(bytes(D.hose)), alle = [0, 1, 2, 3, 4];
-  S = { ds: D.ds, armr: D.armr, gains: D.gains, koef: D.koef.map(k => new Float32Array(bytes(k))), dst: [...alle, 5].map(() => f(Int16Array, nu * 3)), kfs: Float32Array.from(new Uint16Array(bytes(D.mcs)), h2f),
-    hst: alle.map(() => ({ m: h(Float32Array, hn * 3), c16: h(Int16Array, hn * 3 * KS16), c8: h(Int8Array, hn * 3 * (KS - KS16)), mw: new Float32Array(hn * 3), cw: new Float32Array(hn * 3 * KS), an: false })), hao: alle.map(() => h(Uint8Array, hn * 2)) }; formNeu = true;
-  for (const i of [1, 0, 3, 2, 4]) { stufen[i] = await Promise.all([lade(`haut${NR[i]}.webp`), lade(`licht${NR[i]}.webp`)]); hautNeu = true; neu = true; } }
+const S = { ds: new Array(6).fill(32767), armr: KO.K.stufen.armr, gains: KO.K.stufen.gains, koef: KO.K.stufen.koef, dst: [0, 1, 2, 3, 4, 5].map(i => A['form' + i]), kfs: Float32Array.from(A.mcs, h2f),
+  hst: [0, 1, 2, 3, 4].map(i => ({ m: A['hst' + i], c: A['hsc' + i], mw: new Float32Array(hn * 3), cw: new Float32Array(hn * 3 * KS), an: false })), hao: [0, 1, 2, 3, 4].map(i => A['hao' + i]) };
+async function ladeRest() { for (const i of [2, 4]) { stufen[i] = await Promise.all(['haut', 'licht'].map(async n => lade(await holen(n + NR[i] + '.webp')))); hautNeu = true; neu = true; } }      // die beiden Randstufen (sehr muskulös, sehr definiert) kommen nach dem ersten Bild
 const LICHT = `
 uniform sampler2D tK; uniform float g[16],tief,ueb; float eng=0.;
 float gain(float y){ float h=clamp(y/650.*15.,0.,14.999); int i=int(h); return mix(g[i],g[i+1],h-float(i)); }
@@ -201,18 +241,19 @@ vec3 studioU(vec3 n,vec3 v,float sicht){ vec3 ax=cross(v,vec3(0.,0.,1.)), q=n*v.
   return mix(studio(n,v,0.),studio(n,v,1.),smoothstep(.80,1.03,r)*smoothstep(.45,.95,sicht)*.8); }`;
 const vHaut = KANTE + `#include <common>
 #include <skinning_pars_vertex>
-varying vec3 vN,vP; varying vec2 vU; varying float vY,vR,vD; varying vec2 vO; varying vec3 vKa; varying vec4 vG0,vG1,vG2; attribute vec4 fest,ka0,ka1; attribute vec4 kb0,kb1; attribute vec3 k0,k1,n0,n1; uniform sampler2D tG; uniform vec2 kw; uniform float tief,mir; uniform vec4 qr[${nb}],qd[${nb}];
+varying vec3 vN,vP; varying vec2 vU; varying float vY,vR,vD; varying vec2 vO; varying vec3 vKa; varying vec4 vG0,vG1,vG2; attribute vec4 fest,ka0,ka1; attribute vec4 kb0,kb1; attribute vec4 k0,k1,n0,n1; uniform sampler2D tG; uniform vec4 kw; uniform float atem; uniform float tief,mir; uniform vec4 qr[${nb}],qd[${nb}];
 void main(){ vU=uv; vR=position.y; float unter=fest.x,voll=fest.y; vD=unter; vO=vec2(fest.z*1.5,fest.w); { vec4 a=mix(ka0,kb0,tief), b=mix(ka1,kb1,tief); vKa=vec3(kante(a,b),b.zw); }
 int gi=gl_VertexID*3; vG0=texelFetch(tG,ivec2(gi%${GB},gi/${GB}),0); gi++; vG1=texelFetch(tG,ivec2(gi%${GB},gi/${GB}),0); gi++; vG2=texelFetch(tG,ivec2(gi%${GB},gi/${GB}),0);
+float ax=abs(position.x), atO=smoothstep(392.,430.,position.y)*smoothstep(528.,478.,position.y)*smoothstep(88.,64.,ax)*mix(.35,1.,smoothstep(-25.,30.,position.z)), atU=smoothstep(350.,378.,position.y)*smoothstep(430.,392.,position.y)*smoothstep(-5.,30.,position.z)*smoothstep(80.,45.,ax); vec3 ruhe=position+normal*atem*(atO*2.3+atU*1.8);      // Atem hebt Brustkorb und Bauch um wenige Millimeter
 #include <beginnormal_vertex>
 #include <skinbase_vertex>
 #include <skinnormal_vertex>
-#include <begin_vertex>
+vec3 transformed=ruhe;
 #include <skinning_vertex>
 if(voll>0.){ ivec4 k=ivec4(skinIndex); vec4 r=qr[k.x]*skinWeight.x+qr[k.y]*skinWeight.y+qr[k.z]*skinWeight.z+qr[k.w]*skinWeight.w, d=qd[k.x]*skinWeight.x+qd[k.y]*skinWeight.y+qd[k.z]*skinWeight.z+qd[k.w]*skinWeight.w;   // Becken: Volumen bleibt erhalten
-  float l=1./length(r); r*=l; d*=l; vec3 p=position+2.*cross(r.xyz,cross(r.xyz,position)+r.w*position)+2.*(r.w*d.xyz-d.w*r.xyz+cross(r.xyz,d.xyz));
+  float l=1./length(r); r*=l; d*=l; vec3 p=ruhe+2.*cross(r.xyz,cross(r.xyz,ruhe)+r.w*ruhe)+2.*(r.w*d.xyz-d.w*r.xyz+cross(r.xyz,d.xyz));
   transformed=mix(transformed,p,voll); objectNormal=mix(objectNormal,normal+2.*cross(r.xyz,cross(r.xyz,normal)+r.w*normal),voll); }
-if(kw.x+kw.y>0.){ mat3 L=mat3(bindMatrixInverse)*mat3(boneMatX); transformed+=L*(k0*kw.x+k1*kw.y)*60.; objectNormal+=L*(n0*kw.x+n1*kw.y)*2.; }        // Gelenke: Form von Knie, Ellbogen, Schulter in dieser Haltung
+{ vec2 q=k0.w>.5?kw.zw:kw.xy; if(q.x+q.y>0.){ mat3 L=mat3(bindMatrixInverse)*mat3(boneMatX); transformed+=L*(k0.xyz*q.x+k1.xyz*q.y)*60.; objectNormal+=L*(n0.xyz*q.x+n1.xyz*q.y)*2.; } }        // Gelenke: Form von Knie, Ellbogen, Schulter in dieser Haltung
 vec4 w=modelMatrix*vec4(transformed,1.); vec3 nw=mat3(modelMatrix)*objectNormal; vY=w.y; if(mir>.5){w.y=-w.y;nw.y=-nw.y;}
 vN=mat3(viewMatrix)*nw; vec4 mv=viewMatrix*w; vP=mv.xyz; gl_Position=projectionMatrix*mv;
 vec4 t=projectionMatrix*(mv-vec4(0.,0.,16.*unter,0.)); gl_Position.z=t.z/t.w*gl_Position.w; }`;                                  // Haut unter der Hose liegt in der Tiefe immer hinter dem Stoff
@@ -268,8 +309,8 @@ void main(){ vec3 n=normalize(vN), v=normalize(-vP), li=studio(n,v,1.), r=reflec
   else c=vec3(.05,.42,.40)*(.30+h);
   c*=mix(.12,1.,vA)*(1.-smoothstep(790.,980.,vY)); gl_FragColor=vec4(c,${a}); }`;
 const QR = { value: Array.from({ length: nb }, () => new THREE.Vector4()) }, QD = { value: Array.from({ length: nb }, () => new THREE.Vector4()) };
-const TIEF = { value: 0 }, AN = { value: new Array(NG).fill(0) }, UEB = { value: 0 }, UEDA = { value: 0 }, KW = { value: new THREE.Vector2() }, PULS = { value: 0 }, RK = { value: new Array(6).fill(0) }, SAU = { value: new THREE.Vector3(.5, .5, .5) }, LIEGT = { value: 0 };
-const mk = (v, f, k, m) => new THREE.ShaderMaterial({ uniforms: { tA: { value: zA.texture }, tO: { value: zO.texture }, tK: { value: kugel[k] }, g: { value: k ? J.gain[k] : GAIN }, mir: { value: m }, tief: TIEF, qr: QR, qd: QD, tM: { value: mus }, tG: { value: tG }, ueb: UEB, da: UEDA, kw: KW, rk: RK, sauber: SAU, liegt: LIEGT, an: AN, puls: PULS, wahl: { value: 0 } }, vertexShader: v, fragmentShader: f(m ? 'clamp(1.-vY/95.,0.,1.)' : '1.') });
+const TIEF = { value: 0 }, AN = { value: new Array(NG).fill(0) }, UEB = { value: 0 }, UEDA = { value: 0 }, KW = { value: new THREE.Vector4() }, ATEM = { value: 0 }, PULS = { value: 0 }, RK = { value: new Array(6).fill(0) }, SAU = { value: new THREE.Vector3(.5, .5, .5) }, LIEGT = { value: 0 };
+const mk = (v, f, k, m) => new THREE.ShaderMaterial({ uniforms: { tA: { value: zA.texture }, tO: { value: zO.texture }, tK: { value: kugel[k] }, g: { value: k ? J.gain[k] : GAIN }, mir: { value: m }, tief: TIEF, qr: QR, qd: QD, tM: { value: mus }, tG: { value: tG }, ueb: UEB, da: UEDA, kw: KW, atem: ATEM, rk: RK, sauber: SAU, liegt: LIEGT, an: AN, puls: PULS, wahl: { value: 0 } }, vertexShader: v, fragmentShader: f(m ? 'clamp(1.-vY/95.,0.,1.)' : '1.') });
 const mats = [mk(vHaut, fHaut, 0, 0), mk(vHose, fHose, 1, 0), mk(vHaut, fHaut, 0, 1), mk(vHose, fHose, 1, 1), mk(vGer, fGer, 0, 0), mk(vGer, fGer, 0, 1)]; mats[5].side = THREE.DoubleSide;
 mats[0].side = mats[1].side = mats[3].side = THREE.DoubleSide; mats[2].side = THREE.BackSide; mats[1].transparent = true; mats[2].transparent = mats[3].transparent = false;
 
@@ -301,57 +342,70 @@ function beckenknochen() {                                                  // D
 }
 /* ---------- Bankdrücken und Klimmzug: Haltungen über den Weg s (0 = Arme gestreckt, 1 = Stange an der Brust bzw. Kinn über der Stange) ---------- */
 let zeig = '', vorher = 0;                                                  // welche Übungshaltung gerade zu sehen ist ('' = im Stehen), Blickwinkel davor
-const ABLAUF = { bench: [.35, 1.55, .12, 1.15], pullup: [.35, 1.25, .22, 1.65] }, BLICKU = { bench: 59, pullup: 207 };
-const weich = t => t * t * t * (t * (6 * t - 15) + 10), dauer = e => ABLAUF[e].reduce((a, b) => a + b, 0);
-function weg(e, t) { const [a, b, c, d] = ABLAUF[e]; t %= a + b + c + d; return t < a ? 0 : t < a + b ? weich((t - a) / b) : t < a + b + c ? 1 : 1 - weich((t - a - b - c) / d); }
+const BLICKU = { bench: 59, pullup: 207 };
+const kub = t => [((2 - t) * t - 1) * t / 2, ((3 * t - 5) * t * t + 2) / 2, ((4 - 3 * t) * t + 1) * t / 2, (t - 1) * t * t / 2], dauer = e => UE[e].n / 30;      // glatte Kurve durch die Bilder der Spur
+function spur(E, t, z) { const m = E.kan, x = ((t * 30) % E.n + E.n) % E.n, a = Math.floor(x), w = kub(x - a); for (let c = 0; c < m; c++) { let v = 0; for (let k = 0; k < 4; k++) v += w[k] * E.w[((a + k - 1 + E.n) % E.n) * m + c]; z[c] = v; } return { a, w }; }
+const welt = new Float32Array(nb * 4), wert = new Float32Array(8), bp = new THREE.Vector3();
+function stelle(p) { const o = kette(welt, p); for (let i = 0; i < nb; i++) { bones[i].quaternion.fromArray(welt, 4 * i).normalize(); bones[i].position.fromArray(o, 3 * i); } }
 function mischung(liste, i) { let v = 0; for (let s = 0; s < NS; s++) v += (s < 3 ? (i === undefined ? GW[s] : wu[3 * i + s]) : GW[s]) * liste[s]; return v; }
-function stellungUeb(s) {
-  const E = UE[zeig], n = UE.ns, x = clamp(s, 0, 1) * (n - 1), a = Math.min(Math.floor(x), n - 2), u = x - a, V = E.vc, c = V.length > 1 ? clamp(S ? mischung(UE.brust, UE.brustpunkt) : 0, V[0], V[V.length - 1]) : 0; let v = 0; while (v < V.length - 2 && c > V[v + 1]) v++;
-  const w = V.length > 1 ? (c - V[v]) / (V[v + 1] - V[v]) : 0, zwei = w > 0 ? 2 : 1;
-  for (let i = 0; i < nb; i++) {
-    for (let k = 0; k < zwei; k++) { const o = (((v + k) * n + a) * nb + i), p = o + nb, q = k ? qb : qa; q.set(E.quat[4 * o], E.quat[4 * o + 1], E.quat[4 * o + 2], E.quat[4 * o + 3]).normalize(); qc.set(E.quat[4 * p], E.quat[4 * p + 1], E.quat[4 * p + 2], E.quat[4 * p + 3]).normalize(); q.slerp(qc, u);
-      const z = k ? tw : tv; for (let d = 0; d < 3; d++) z.setComponent(d, E.ort[3 * o + d] * (1 - u) + E.ort[3 * p + d] * u); }
-    bones[i].quaternion.copy(zwei > 1 ? qa.slerp(qb, w) : qa); bones[i].position.copy(zwei > 1 ? tv.lerp(tw, w) : tv); }
-  beckenknochen(); gelenke(E.gelenk, s);
-  const B = d => { const f = v => E.bar[3 * (v * n + a) + d] * (1 - u) + E.bar[3 * (v * n + a + 1) + d] * u; return f(v) * (1 - w) + (w > 0 ? f(v + 1) * w : 0); };
-  for (const g of E.geraete) for (const m of g.netz) if (g.art === 'bank') m.scale.y = 1 + (S ? clamp(mischung(UE.ruecken), -7, 7) : 0) / 157; else m.position.set(B(0), B(1), B(2));
-  if (hoseNeu) hoseUeb(E); const q = bones[J.becken].quaternion, o = tv.set(...UE.becken).applyQuaternion(q).negate().add(bones[J.becken].position); for (const m of stoffN) { m.quaternion.copy(q); m.position.copy(o); }
+function stellungUeb(s, atem = 0, pendel = 0, beine = 0) {
+  const E = UE[zeig], n = UE.ns, x = clamp(s, 0, 1) * (n - 1), a = Math.min(Math.floor(x), n - 2), u = x - a, V = E.vc, c = V.length > 1 ? clamp(mischung(UE.brust, UE.brustpunkt), V[0], V[V.length - 1]) : 0; let v = 0; while (v < V.length - 2 && c > V[v + 1]) v++;
+  const w = V.length > 1 ? (c - V[v]) / (V[v + 1] - V[v]) : 0, zwei = w > 0 ? 2 : 1, kw = kub(u), reihe = [0, 1, 2, 3].map(k => clamp(a + k - 1, 0, n - 1)); bp.set(0, 0, 0); welt.fill(0);
+  for (let k = 0; k < zwei; k++) { const g = zwei > 1 ? (k ? w : 1 - w) : 1; for (let r = 0; r < 4; r++) { const z = (v + k) * n + reihe[r], f = g * kw[r]; for (let i = 0; i < nb * 4; i++) welt[i] += f * E.q[4 * nb * z + i]; bp.x += f * E.p[3 * z]; bp.y += f * E.p[3 * z + 1]; bp.z += f * E.p[3 * z + 2]; } }
+  const B = d => { const f = v => { let q = 0; for (let r = 0; r < 4; r++) q += kw[r] * E.bar[3 * (v * n + reihe[r]) + d]; return q; }; return f(v) * (1 - w) + (w > 0 ? f(v + 1) * w : 0); };
+  if (pendel || beine) { const dr = (i, g) => { qb.setFromAxisAngle(AX, g * RAD); qa.fromArray(welt, 4 * i).normalize().premultiply(qb).toArray(welt, 4 * i); }; for (let i = 0; i < nb; i++) dr(i, pendel + (BEINE.includes(i) ? beine : 0)); bp.y -= B(1); bp.z -= B(2); bp.applyQuaternion(qb.setFromAxisAngle(AX, pendel * RAD)); bp.y += B(1); bp.z += B(2); }
+  if (atem) for (let i = 0; i < nb; i++) if (KOPFH.includes(i)) { qb.setFromAxisAngle(AX, atem * .5 * RAD); qa.fromArray(welt, 4 * i).normalize().premultiply(qb).toArray(welt, 4 * i); }
+  stelle(bp.toArray(vz)); beckenknochen(); ATEM.value = atem; gelenke(E.gelenk, s);
+  for (const g of E.geraete) for (const m of g.netz) if (g.art === 'bank') m.scale.y = 1 + clamp(mischung(UE.ruecken), -7, 7) / 157; else m.position.set(B(0), B(1), B(2));
+  if (hoseNeu || Math.abs(beine - beineAlt) > .02) hoseUeb(E, beine); const q = bones[J.becken].quaternion, o = tv.set(...UE.becken).applyQuaternion(q).negate().add(bones[J.becken].position); for (const m of stoffN) { m.quaternion.copy(q); m.position.copy(o); }
 }
-function hoseUeb(E) {                                                       // Stoff liegt in der Übung fest am Becken, je Körperstufe eine eigene Form
+const vz = [0, 0, 0], AX = new THREE.Vector3(1, 0, 0), BEINE = J.schenkel.flatMap(a => { const r = [a]; for (let i = 0; i < nb; i++) if (r.includes(J.eltern[i])) r.push(i); return r; }), KOPFH = [21, 22]; let beineAlt = 0;
+function hoseUeb(E, beine = 0) {                                                       // Stoff liegt in der Übung fest am Becken, je Körperstufe eine eigene Form
   const h = E.hose; for (let i = 0; i < hn * 3; i++) { const b = h[0][i]; let v = b; if (S) for (let s = 0; s < NS; s++) { const w = s < 3 ? hw[3 * (i / 3 | 0) + s] : Math.min(GW[s], 1); if (w) v += w * (h[s + 1][i] - b); } hp[i] = v / 200; }
+  if (beine) { HM[0].identity(); for (const k of [0, 1]) { const b = 3 * J.schenkel[k], c = 3 * J.becken, y = J.bind[b + 1] - J.bind[c + 1] + UE.becken[1], z = J.bind[b + 2] - J.bind[c + 2] + UE.becken[2]; HM[k + 1].makeRotationX(beine * RAD).setPosition(0, y - y * Math.cos(beine * RAD) + z * Math.sin(beine * RAD), z - y * Math.sin(beine * RAD) - z * Math.cos(beine * RAD)); } anlegenAn(HM[0], HM[1], HM[2]); }
   if (korr) korrektur();
-  stoffflaeche(); hoseNeu = false;
+  stoffflaeche(); hoseNeu = false; beineAlt = beine;
 }
 function anlegen(e) { const a = e ? UE[e] : UE.stand, b = e ? a : UE.squat; for (const j of [0, 1]) { geo.setAttribute('ka' + j, a.att['ka' + j]); geo.setAttribute('kb' + j, b.att['ka' + j]); hg.setAttribute('ka' + j, a.hatt['ka' + j]); hg.setAttribute('kb' + j, b.hatt['ka' + j]); } }   // Verdeckung und freie Sicht zum Kantenlicht: Stand und Hocke bzw. Übung
 function umschalten(e) {                                                    // zwischen Stehen und Übungshaltung wechseln (während das Bild kurz ausgeblendet ist)
-  if (e === zeig) return; if (!zeig) vorher = winkel; zeig = e; zeit = 0; vel = 0; zielW = null; UEB.value = e ? 1 : 0; LIEGT.value = e === 'bench' ? 1 : 0; TIEF.value = 0; KW.value.set(0, 0); winkel = e ? BLICKU[e] * RAD : vorher; FOCUS = AUSSCHNITT[e];
+  if (e === zeig) return; if (!zeig) vorher = winkel; zeig = e; zeit = 0; mix = 0; vel = 0; zielW = null; UEB.value = e ? 1 : 0; LIEGT.value = e === 'bench' ? 1 : 0; TIEF.value = 0; gelenke(null, 0); winkel = e ? BLICKU[e] * RAD : vorher; FOCUS = rahmenZiel();
   for (const n of ['bench', 'pullup']) for (const g of UE[n].geraete) for (const m of g.netz) m.visible = n === e;
   anlegen(e); if (e) { const E = UE[e]; for (let i = 0; i < nv; i++) fest[4 * i + 2] = E.ao[von[i]]; bF.needsUpdate = true; } else for (const m of stoffN) { m.quaternion.identity(); m.position.set(0, 0, 0); }
-  koerper(); formNeu = false; resetCam(true); stellung(0); markView(); neu = true;
+  koerper(); formNeu = false; stellung(0); resetCam(true); markView(); neu = true;
 }
-async function ladeUebungen() {
-  const D = await (await fetch(PFAD + 'uebung.json')).json();
+function ordneUebungen() {
+  const D = UB0.K, Q = UB0.A, zw2 = x => Math.min(2 * x, 255); D.armt = Q.armt; D.armf = Q.armf;
   for (const n of ['bench', 'pullup', 'stand', 'squat']) {
-    const E = D[n]; E.att = {}; E.hatt = {}; const ka = new Uint8Array(bytes(E.kante)), hk = new Uint8Array(bytes(E.hkante)); for (let j = 0; j < 2; j++) { const a = new Uint8Array(nv * 4), b = new Uint8Array(hn * 4); for (let i = 0; i < nv * 4; i++) a[i] = ka[8 * von[i >> 2] + 4 * j + (i & 3)]; for (let i = 0; i < hn * 4; i++) b[i] = hk[8 * (i >> 2) + 4 * j + (i & 3)]; E.att['ka' + j] = new THREE.BufferAttribute(a, 4, true); E.hatt['ka' + j] = new THREE.BufferAttribute(b, 4, true); }
-    if (E.gelenk) gelenkDaten(E.gelenk); if (!E.quat) continue; E.quat = new Int16Array(bytes(E.quat)); E.ort = new Float32Array(bytes(E.ort)); E.ao = new Uint8Array(bytes(E.ao)); E.hao = new Uint8Array(bytes(E.hao)); E.hose = E.hose.map(h => new Int16Array(bytes(h)));
-    for (const g of E.geraete) { const G = new THREE.BufferGeometry(); at(G, 'position', Float32Array.from(new Int16Array(bytes(g.pos)), x => x / 25), 3); at(G, 'nm', new Int8Array(bytes(g.nm)), 4); at(G, 'schatten', Float32Array.from(new Uint8Array(bytes(g.ao)), x => x / 255), 1); G.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes(g.idx)), 1));
-      g.netz = [[dreh, mats[4]], [drehS, mats[5]]].map(([z, m]) => { const x = new THREE.Mesh(G, m); x.frustumCulled = false; x.visible = false; z.add(x); return x; }); }
+    const E = D[n] || (D[n] = {}), ka = Q[n + '.ka'], hk = Q[n + '.hk']; E.att = {}; E.hatt = {};
+    for (let j = 0; j < 2; j++) { const a = new Uint8Array(nv * 4), b = new Uint8Array(hn * 4); for (let i = 0; i < nv; i++) { const u = von[i], z = 7 * u; if (j) { a[4 * i] = zw2(ka[z + 4]); a[4 * i + 1] = zw2(ka[z + 5]); a[4 * i + 2] = Q.rein[u]; a[4 * i + 3] = zw2(ka[z + 6]); } else for (let c = 0; c < 4; c++) a[4 * i + c] = zw2(ka[z + c]); } for (let i = 0; i < hn; i++) for (let c = 0; c < (j ? 2 : 4); c++) b[4 * i + c] = zw2(hk[6 * i + 4 * j + c]); E.att['ka' + j] = new THREE.BufferAttribute(a, 4, true); E.hatt['ka' + j] = new THREE.BufferAttribute(b, 4, true); }
+    if (E.gelenk) gelenkDaten(E.gelenk, n); if (n === 'stand') continue; E.q = Q[n + '.q']; E.p = Q[n + '.p']; E.w = Q[n + '.w']; E.kan = E.w.length / E.n; if (n === 'squat') continue;
+    E.ao = Q[n + '.ao']; E.hao = Q[n + '.hao']; E.hose = [0, 1, 2, 3, 4, 5].map(i => { const h = Q[n + '.hose' + i]; if (i) for (let k = 0; k < h.length; k++) h[k] += Q[n + '.hose0'][k]; return h; });
+    E.geraete.forEach((g, i) => { const G = new THREE.BufferGeometry(), p = `${n}.g${i}`; at(G, 'position', Float32Array.from(Q[p + 'p'], x => x / 25), 3); at(G, 'nm', Q[p + 'n'], 4); at(G, 'schatten', Float32Array.from(Q[p + 'a'], x => x / 255), 1); G.setIndex(new THREE.BufferAttribute(Q[p + 'i'], 1));
+      g.netz = [[dreh, mats[4]], [drehS, mats[5]]].map(([z, m]) => { const x = new THREE.Mesh(G, m); x.frustumCulled = false; x.visible = false; z.add(x); return x; }); });
   }
-  D.armt = new Uint8Array(bytes(D.armt)); D.armf = new Uint8Array(bytes(D.armf)); UE = D; UEDA.value = 1; anlegen(''); formNeu = true;
+  UE = D; UEDA.value = 1; anlegen('');
 }
-function stellung(t) {                                                      // t in Sekunden
-  if (zeig) return stellungUeb(ruhig ? .45 : weg(zeig, t));
-  const x = (t * J.fps % nf + nf) % nf, a = Math.floor(x) % nf, b = (a + 1) % nf, u = x - Math.floor(x); if (bild[0] === a && bild[1] === b && bild[2] === u) return; bild = [a, b, u];
-  for (let i = 0; i < nb; i++) { const o = (a * nb + i) * 4, p = (b * nb + i) * 4, m = (a * nb + i) * 3, n = (b * nb + i) * 3;
-    qa.set(quat[o], quat[o + 1], quat[o + 2], quat[o + 3]).normalize(); qb.set(quat[p], quat[p + 1], quat[p + 2], quat[p + 3]).normalize(); bones[i].quaternion.copy(qa.slerp(qb, u));
-    bones[i].position.set(ort[m] * (1 - u) + ort[n] * u, ort[m + 1] * (1 - u) + ort[n + 1] * u, ort[m + 2] * (1 - u) + ort[n + 2] * u); }
-  J.arme.forEach((k, e) => {                                                // Arme stehen je Körperstufe etwas anders ab
-    tv.set(0, 0, 0); if (S) for (let s = 0; s < NS; s++) for (let c = 0; c < 3; c++) tv.setComponent(c, tv.getComponent(c) + GW[s] * S.armr[s][3 * e + c]);
-    const w = tv.length(); if (w < 1e-5) return; const p = bones[J.eltern[k]].quaternion; qc.setFromAxisAngle(tv.divideScalar(w), w).premultiply(p).multiply(qa.copy(p).invert()); const o = tw.copy(bones[k].position);
+/* Kniebeuge: Aufnahme eines Menschen, Bild für Bild. m = 0 Stand, 1 Übung; dazwischen gleitet der Körper hinein, die Füße bleiben stehen */
+const PB = 3 * J.becken; let mix = 0;
+const FUSS = J.schenkel.map(a => { const k = J.eltern.indexOf(a); return J.eltern.indexOf(k); });
+function stellungKnie(t, m, ruheAtem = 0) {
+  const E = UE.squat, T = E.trag, N = T.length; welt.fill(0); for (let i = 0; i < nb; i++) welt[4 * i + 3] = 1; let tuch = 0, sb = 0, sa = 0; ATEM.value = ruheAtem; vz[0] = J.bind[PB]; vz[1] = J.bind[PB + 1]; vz[2] = J.bind[PB + 2];
+  if (m > 0) { const { a, w } = spur(E, t, wert), r = [0, 1, 2, 3].map(k => (a + k - 1 + E.n) % E.n); tuch = Math.max(wert[0], 0) * m; sb = clamp(wert[1], 0, 1) * m; sa = clamp(wert[2], 0, 1) * m; ATEM.value = wert[3] * m + ruheAtem * (1 - m);
+    for (let i = 0, k = 0; i < nb; i++) { if (T[k] === i) { let x = 0, y = 0, z = 0, q = 0; const o1 = (r[1] * N + k) * 4; for (let j = 0; j < 4; j++) { const o = (r[j] * N + k) * 4, v = E.q[o] * E.q[o1] + E.q[o + 1] * E.q[o1 + 1] + E.q[o + 2] * E.q[o1 + 2] + E.q[o + 3] * E.q[o1 + 3] < 0 ? -w[j] : w[j]; x += v * E.q[o]; y += v * E.q[o + 1]; z += v * E.q[o + 2]; q += v * E.q[o + 3]; } qa.set(x, y, z, q).normalize(); if (m < 1) qa.copy(qb.identity().slerp(qa, m)); qa.toArray(welt, 4 * i); k++; } else if (!E.fest.includes(i)) for (let c = 0; c < 4; c++) welt[4 * i + c] = welt[4 * J.eltern[i] + c]; }
+    for (let c = 0; c < 3; c++) { let v = 0; for (let j = 0; j < 4; j++) v += w[j] * E.p[3 * r[j] + c]; vz[c] += (v - vz[c]) * m; } }
+  else if (ruheAtem) { const g = (i, ax, w) => { for (let k = 0; k < nb; k++) if (k === i || zweig(i).includes(k)) { qb.setFromAxisAngle(ax, w * RAD); qa.fromArray(welt, 4 * k).premultiply(qb).toArray(welt, 4 * k); } }; g(LEBEN[0], AX, -.55 * ruheAtem); g(LEBEN[1], AX, .5 * ruheAtem); g(LEBEN[2], AZ, .55 * ruheAtem); g(LEBEN[3], AZ, -.55 * ruheAtem); }
+  let o = kette(welt, vz); if (m > 0) { for (let c = 0; c < 3; c++) vz[c] -= FUSS.reduce((x, f) => x + (o[3 * f + c] - J.bind[3 * f + c]) / 2, 0); } stelle(vz);
+  const ab = 1 - sa; if (ab > .001) J.arme.forEach((k, e) => {                // Arme stehen je Körperstufe etwas anders ab, nach vorn gestreckt nicht mehr
+    tv.set(0, 0, 0); for (let s = 0; s < NS; s++) for (let c = 0; c < 3; c++) tv.setComponent(c, tv.getComponent(c) + GW[s] * S.armr[s][3 * e + c]);
+    const w = tv.length() * ab; if (w < 1e-5) return; const p = bones[J.eltern[k]].quaternion; qc.setFromAxisAngle(tv.normalize(), w).premultiply(p).multiply(qa.copy(p).invert()); const o = tw.copy(bones[k].position);
     for (const i of kinder[e]) { bones[i].quaternion.premultiply(qc); bones[i].position.sub(o).applyQuaternion(qc).add(o); } });
-  beckenknochen();
-  TIEF.value = J.tiefe[a] * (1 - u) + J.tiefe[b] * u; if (UE) gelenke(UE.squat.gelenk, TIEF.value); hose(a, b, u); const hb = J.hub[a] * (1 - u) + J.hub[b] * u; for (const m of stoffN) m.position.set(0, hb, 0);
+  beckenknochen(); TIEF.value = tuch; if (m > 0) gelenke(E.gelenk, sb, sa); else gelenke(null, 0); if (hoseNeu || m > 0 || hoseM) { hose(tuch); hoseNeu = false; hoseM = m > 0; for (const x of stoffN) x.position.set(0, 0, 0); }
 }
+let hoseM = false; const AZ = new THREE.Vector3(0, 0, 1), LEBEN = [12, 21, 13, 14], zw = new Map(), zweig = a => { if (!zw.has(a)) { const r = [a]; for (let i = 0; i < nb; i++) if (r.includes(J.eltern[i])) r.push(i); zw.set(a, r); } return zw.get(a); };
+function stellung(t) {                                                      // t in Sekunden im Ablauf der gerade gewählten Übung
+  if (!zeig) return stellungKnie(t, mix, ruheAtem()); const E = UE[zeig]; spur(E, t, wert); if (ruhig) return stellungUeb(.45); stellungUeb(wert[0], wert[1], E.kan > 2 ? wert[2] : 0, E.kan > 2 ? wert[3] : 0);
+}
+let ruheW = 0, atemT = 0, atemA = 0, still = 0; const ruheAtem = () => ruheW;   // ruhiges Atmen im Stand
 
 /* ---------- Bildausschnitt, Zoom, Verschieben (Einheit: Bildpunkte des Gemini-Bilds, 432 x 720) ---------- */
 const panel = $('panel'), grip = $('grip'), head = document.querySelector('.top'), phone = () => innerWidth < 900;
@@ -361,7 +415,11 @@ function area() {
   if (phone()) bottom = innerHeight - (parseFloat(panel.style.getPropertyValue('--peek')) || 34) - safeProbe.offsetHeight - 8; else if (!panel.classList.contains('closed')) right = innerWidth - 416;
   return { x0: 10, y0: top, x1: right - 10, y1: Math.max(top + 100, bottom) };
 }
-const AUSSCHNITT = { '': [23, 11, 421, 702], bench: [-82, 188, 466, 712], pullup: [16, -152, 412, 668] }; let FOCUS = AUSSCHNITT['']; const kam = { cx: 0, cy: 0, z: 1, tcx: 0, tcy: 0, tz: 1 };
+const FSTAND = [23, 11, 421, 702]; let FOCUS = FSTAND.slice();
+function rahmenZiel() {                                                    // Ausschnitt je Blickwinkel: Arme nach vorn, Hantel und Beine bleiben beim Drehen im Bild
+  const e = zeig || (mix > 0 && state.ex === 'squat' ? 'squat' : ''); if (!e) return FSTAND.slice(); const T = UE[e].rahmen, x = ((winkel / 2 / Math.PI) % 1 + 1) % 1 * T.length, a = Math.floor(x) % T.length, b = (a + 1) % T.length, u = x - Math.floor(x), f = T[a].map((v, i) => v * (1 - u) + T[b][i] * u);
+  f[0] -= 16; f[1] = Math.min(f[1] - 16, zeig ? 1e9 : FSTAND[1]); f[2] += 16; f[3] = Math.max(f[3] + (zeig === 'pullup' ? 6 : 38), zeig === 'pullup' ? 668 : zeig ? 0 : FSTAND[3]); const br = zeig ? 380 : 398, d = br - (f[2] - f[0]); if (d > 0) { f[0] -= d / 2; f[2] += d / 2; } return f;
+} const kam = { cx: 0, cy: 0, z: 1, tcx: 0, tcy: 0, tz: 1 };
 const fitScale = A => Math.min((A.x1 - A.x0) / (FOCUS[2] - FOCUS[0]), (A.y1 - A.y0) / (FOCUS[3] - FOCUS[1]));
 function clampCam(c, A) {
   const s = fitScale(A) * c.z, hw = (A.x1 - A.x0) / 2 / s, hh = (A.y1 - A.y0) / 2 / s;
@@ -389,7 +447,7 @@ function size() {
 function draw() {
   if (hautNeu) haut();
   const m = karte(), w = innerWidth, h = innerHeight; kamera(m); UB.ab.value.set(m.cx - m.ax / m.s, m.cy - m.ay / m.s, w / m.s, h / m.s); UB.px.value.set(2.2 * m.s / w, 2.2 * m.s / h);
-  if (UE) { const c = Math.cos(winkel), s = Math.sin(winkel), a = ((Math.atan2(.93 * s - .36 * c, .93 * c + .36 * s) / Math.PI * 3) % 6 + 6) % 6, i = Math.floor(a) % 6; RK.value.fill(0); RK.value[i] = 1 - (a - Math.floor(a)); RK.value[(i + 1) % 6] = a - Math.floor(a); }   // Richtung des Kantenlichts am Körper
+  { const c = Math.cos(winkel), s = Math.sin(winkel), a = ((Math.atan2(.93 * s - .36 * c, .93 * c + .36 * s) / Math.PI * 3) % 6 + 6) % 6, i = Math.floor(a) % 6; RK.value.fill(0); RK.value[i] = 1 - (a - Math.floor(a)); RK.value[(i + 1) % 6] = a - Math.floor(a); }   // Richtung des Kantenlichts am Körper
   dreh.rotation.y = drehS.rotation.y = winkel; szene.updateMatrixWorld(true); spiegel.updateMatrixWorld(true); skel.update();
   r.setRenderTarget(rt); r.setClearColor(0, 0); r.clear(); r.render(spiegel, cam3); r.setRenderTarget(null); r.setClearColor(0x070b0a, 1); r.clear(); r.render(sB, c2); r.render(szene, cam3);
 }
@@ -442,7 +500,7 @@ el.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clie
 addEventListener('keydown', e => { const d = { ArrowLeft: -.12, ArrowRight: .12 }[e.key]; if (d && e.target.tagName !== 'INPUT') { zielW = null; vel = 0; winkel += d; markView(); neu = true; } });
 
 /* ---------- Regler und Knöpfe ---------- */
-function setEx(x) { state.ex = x; neu = true; document.querySelectorAll('[data-ex]').forEach(b => b.classList.toggle('on', b.dataset.ex === x)); }
+function setEx(x) { if (x === 'squat' && state.ex !== 'squat' && !zeig && Math.abs(Math.sin(winkel)) < .2 && Math.cos(winkel) > 0) { vel = 0; zielW = Math.round(winkel / 2 / Math.PI) * 2 * Math.PI + 35 * RAD; } state.ex = x; neu = true; document.querySelectorAll('[data-ex]').forEach(b => b.classList.toggle('on', b.dataset.ex === x)); }
 document.querySelectorAll('[data-ex]').forEach(b => b.addEventListener('click', () => setEx(b.dataset.ex)));
 function layoutPanel() { const c = panel.querySelector('.chips'); panel.style.setProperty('--peek', c.offsetTop + c.offsetHeight + 14 + 'px'); }
 function setPanel(auf) { panel.classList.toggle('closed', !auf); grip.setAttribute('aria-expanded', String(auf)); resetCam(false); }
@@ -458,28 +516,35 @@ function resetAll() { state.muscle = DEF.muscle; state.fat = DEF.fat; for (const
 $('reset').addEventListener('click', () => { resetAll(); setEx(''); select(null); beine = false; resetCam(false); });
 
 /* ---------- Ablauf ---------- */
-const DAUER = nf / J.fps; let t0 = 0, langsam = 0, wechsel = 0; el.style.transition = 'opacity .17s linear';
-addEventListener('resize', size); koerper(); stellung(0); size(); resetCam(true); draw(); markView(); $('load').classList.add('done'); document.body.dataset.fertig = 1;
-const geladen = ladeStufen().then(ladeUebungen).then(() => { document.body.dataset.stufen = 1; }).catch(e => console.error(e));
+let t0 = 0, langsam = 0, wechsel = 0; el.style.transition = 'opacity .17s linear';
+ordneUebungen(); addEventListener('resize', size); koerper(); formNeu = false; stellung(0); size(); resetCam(true); draw(); markView(); $('load').classList.add('done'); document.body.dataset.fertig = 1;
+const geladen = ladeRest().then(() => { document.body.dataset.stufen = 1; }).catch(e => console.error(e));
 window.avatar = { state, koerper, karte: () => karte(), stellung, groupAt, select, setEx, resetCam, kam, zoomAt, geladen, an(w) { AN.value = w; }, puls(p) { PULS.value = p; }, el,
   set(o) { if (o.reset) resetAll(); if (o.muscle !== undefined) state.muscle = o.muscle; if (o.fat !== undefined) state.fat = o.fat; if (o.groups) Object.assign(state.groups, o.groups); updaters.forEach(u => u()); formNeu = true; },
-  zeige(t, a, ex = '') { halt = true; state.ex = ''; zeit = 0; if (ex !== zeig) umschalten(ex); if (formNeu) { koerper(); formNeu = false; } if (ex) stellungUeb(t); else stellung(t); winkel = a * RAD; draw(); }, get zeig() { return zeig; }, szene, weiter() { halt = false; }, nah(x, y, z, h) { const v = tv.set(x, y, z).applyMatrix4(cam3.matrixWorldInverse), c = [J.xc + F * v.x / -v.z, J.ppy - F * v.y / -v.z]; kam.cx = kam.tcx = c[0]; kam.cy = kam.tcy = c[1]; kam.z = kam.tz = innerWidth / 2 / h / fitScale(area()); draw(); resetCam(true); }, get winkel() { return winkel / RAD; }, zeit: () => zeit, dichte: () => dichte };
-let halt = false;
+  bild() { if (formNeu) { koerper(); formNeu = false; } }, zeige(t, a, ex = '', rahmen = false) { halt = true; state.ex = ''; zeit = 0; if (ex !== zeig) umschalten(ex); if (formNeu) { koerper(); formNeu = false; } winkel = a * RAD; if (ex) stellungUeb(t); else { mix = t > 0 ? 1 : 0; stellungKnie(t, mix); } if (rahmen) { state.ex = 'squat'; FOCUS = rahmenZiel(); state.ex = ''; } else FOCUS = zeig ? rahmenZiel() : FSTAND.slice(); resetCam(true); draw(); }, lauf(t, a, ex) { halt = true; state.ex = ex; if ((ex === 'squat' ? '' : ex) !== zeig) umschalten(ex === 'squat' ? '' : ex); if (formNeu) { koerper(); formNeu = false; } winkel = a * RAD; mix = ex === 'squat' ? 1 : 0; stellung(t); FOCUS = rahmenZiel(); resetCam(true); draw(); }, wert: () => [...wert], bones, dauer, get zeig() { return zeig; }, szene, weiter() { halt = false; }, nah(x, y, z, h) { const v = tv.set(x, y, z).applyMatrix4(cam3.matrixWorldInverse), c = [J.xc + F * v.x / -v.z, J.ppy - F * v.y / -v.z]; kam.cx = kam.tcx = c[0]; kam.cy = kam.tcy = c[1]; kam.z = kam.tz = innerWidth / 2 / h / fitScale(area()); draw(); resetCam(true); }, get winkel() { return winkel / RAD; }, zeit: () => zeit, dichte: () => dichte };
+let halt = false, mixG = 0, mixAlt = 0, takt = 0, atmet = false;
 requestAnimationFrame(function loop(t) {
   requestAnimationFrame(loop); const roh = (t - t0) / 1000 || 0, dt = Math.min(.05, roh); t0 = t; if (halt) return;
   if (formNeu) { formNeu = false; koerper(); stellung(zeit); neu = true; }
-  const soll = UE && ABLAUF[state.ex] ? state.ex : '';                        // Bank und Klimmzug: kurz ausblenden, Haltung wechseln, einblenden
+  const soll = state.ex === 'bench' || state.ex === 'pullup' ? state.ex : '';   // Bank und Klimmzug: kurz ausblenden, Haltung wechseln, einblenden
   if (soll !== zeig && !wechsel) { wechsel = t; el.style.opacity = 0; }
   if (wechsel && t - wechsel > 190) { umschalten(soll); wechsel = 0; el.style.opacity = 1; }
   if (zeig && !ruhig && !wechsel) { zeit = (zeit + dt) % dauer(zeig); stellung(zeit); neu = true; }
-  const uebt = state.ex === 'squat' && !ruhig && !zeig;
-  if (!zeig && !wechsel && (uebt || zeit > 0)) { zeit += dt; if (zeit >= DAUER) zeit = uebt ? zeit - DAUER : 0; stellung(zeit); neu = true; langsam = roh < .2 ? langsam * .97 + roh * .03 : langsam; if (langsam > .034 && dichte > 2) { dichte = Math.max(2, dichte - .5); langsam = .012; size(); } }   // nach „Aus“ die Wiederholung zu Ende führen; ist das Gerät zu langsam, etwas gröber zeichnen
+  const uebt = state.ex === 'squat' && !zeig;
+  if (!zeig && !wechsel && (uebt || mix > 0)) {                              // aus dem Stand hinein; nach „Aus“ erst aufrichten, dann zurück in den Stand
+    if (ruhig) { zeit = 1.05; mix = uebt ? 1 : 0; stellung(zeit); neu = mix !== mixAlt || neu; mixAlt = mix; }
+    else { if (uebt) { if (mix === 0) zeit = 0; mix = Math.min(1, mix + dt / .7); zeit = (zeit + dt) % dauer('squat'); } else if (wert[0] < .035) { mix = Math.max(0, mix - dt / .7); zeit = (zeit + dt * .25) % dauer('squat'); } else zeit = (zeit + dt) % dauer('squat');
+      mixG = mix * mix * (3 - 2 * mix); const m = mix; mix = mixG; stellung(zeit); mix = m; neu = true; }
+    langsam = roh < .2 ? langsam * .97 + roh * .03 : langsam; if (langsam > .034 && dichte > 2) { dichte = Math.max(2, dichte - .5); langsam = .012; size(); } }      // ist das Gerät zu langsam, etwas gröber zeichnen
+  if (!zeig && !wechsel && mix === 0 && !ruhig) {                            // Stand: ruhig atmen, nach einer Weile ohne Berührung wieder still (spart Akku)
+    still = uebt || pts.size || neu ? 0 : still + dt; const zA = still < 40 ? 1 : 0; atemA += (zA - atemA) * Math.min(1, dt * .8); if (atemA > .004) { atemT += dt; takt += dt; if (takt > .028) { takt = 0; const p = atemT * 1.42 % (2 * Math.PI); ruheW = atemA * (p < 2.5 ? -Math.cos(p / 2.5 * Math.PI) : Math.cos((p - 2.5) / (2 * Math.PI - 2.5) * Math.PI)) * .75; stellungKnie(0, 0, ruheW); atmet = true; } } else ruheW = 0; } else { still = 0; atemA = Math.min(1, atemA); }
+  { const z = rahmenZiel(); let d = 0; for (let i = 0; i < 4; i++) { const v = (z[i] - FOCUS[i]) * Math.min(1, dt * 5); if (Math.abs(z[i] - FOCUS[i]) > .05) { FOCUS[i] += v; d = 1; } } if (d) { if (kam.tz < 1.02) { kam.cx = kam.tcx = (FOCUS[0] + FOCUS[2]) / 2; kam.cy = kam.tcy = (FOCUS[1] + FOCUS[3]) / 2; } neu = true; } }
   if (zielW !== null) { winkel += (zielW - winkel) * Math.min(1, dt * 7); if (Math.abs(zielW - winkel) < .0005) { winkel = zielW; zielW = null; markView(); } neu = true; }
   if (!ziehen && Math.abs(vel) > .02) { winkel += vel * dt; vel *= Math.exp(-dt * 3.2); markView(); neu = true; }
   if (Math.abs(kam.tcx - kam.cx) + Math.abs(kam.tcy - kam.cy) > .05 || Math.abs(kam.tz - kam.z) > 1e-4) { const k = Math.min(1, dt * 10); kam.cx += (kam.tcx - kam.cx) * k; kam.cy += (kam.tcy - kam.cy) * k; kam.z += (kam.tz - kam.z) * k; neu = true; }
   { const z = schubZiel(); if (Math.abs(z - schub) > .3) { schub += (z - schub) * Math.min(1, dt * 8); neu = true; } else schub = z; }
-  if (UE && !wechsel && (zeig || state.ex === 'squat')) gelenkVorrat();
-  leuchten(dt); if (neu) { neu = false; draw(); }
+  if (!wechsel) gelenkVorrat();
+  leuchten(dt); if (neu || atmet) { neu = atmet = false; draw(); }
 });
 
 /* Offline: eigener Service Worker nur für diesen Ordner (Scope ./), unabhängig von der App */
