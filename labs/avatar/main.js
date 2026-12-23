@@ -40,11 +40,40 @@ function gesamt() {
   const l = state.muscle, f = state.fat, u = l < K1 ? l / K1 : 1 + (l - K1) / (K2 - K1); anteil(l, GW, 0);
   GW[3] = f < 35 ? 0 : f < 50 ? .25 * (f - 35) / 15 : .25 + 1.65 * (f - 50) / 50; GW[4] = clamp((35 - f) / 35, 0, 1) * (.25 + .75 * clamp(u / 2, 0, 1));   // ein schwacher Körper wird durch wenig Fett dünn, nicht muskulös
 }
-function gelenke(E) {                                                       // Schulter-, Achsel- und Ellbogenausgleich zwischen den Körperstufen mischen
-  const m = E.idx.length, N = 9 * m, a = new Float32Array(N), b = new Float32Array(N), f = E.dskal / 127 / E.skal * 32767;
-  for (let i = 0; i < N; i++) { const u = 3 * E.idx[i / 9 | 0]; let x = E.k[i], y = E.n[i]; if (S) for (let s = 0; s < 4; s++) { const w = s < 3 ? wu[u + s] : GW[3] / 1.5; if (w) { x += w * f * E.dk[s * N + i]; y += w * E.dn[s * N + i]; } } a[i] = clamp(x, -32767, 32767); b[i] = clamp(y, -127, 127); }
-  for (let j = 0; j < 3; j++) { const K = E.att['k' + j], n = E.att['n' + j], p = K.array, q = n.array, Z = E.zv; for (let i = 0; i < Z.length; i += 2) { const o = 4 * Z[i], z = 9 * Z[i + 1] + 3 * j; for (let c = 0; c < 3; c++) { p[o + c] = a[z + c]; q[o + c] = b[z + c]; } } K.needsUpdate = n.needsUpdate = true; }
+const LEER = {};                                                           // Schlüsselhaltungen: Verschiebung und Flächenrichtung je Netzpunkt, erst bei Bedarf gerechnet
+function gelenkDaten(g) {                                                   // aus uebung.json: wenige Grundformen, daraus jede Haltung und Körperstufe
+  g.idx = new Uint16Array(bytes(g.idx)); g.f16 = new Int16Array(bytes(g.f16)); g.f8 = new Int8Array(bytes(g.f8)); g.koef = new Float32Array(bytes(g.koef)); g.n = g.s.length; const drin = new Uint8Array(nu); for (const v of g.idx) drin[v] = 1;
+  const t = []; for (let i = 0; i < nt * 3; i += 3) if (drin[idu[i]] || drin[idu[i + 1]] || drin[idu[i + 2]]) t.push(idu[i], idu[i + 1], idu[i + 2]); g.tri = Uint16Array.from(t); g.naht = []; const zu = new Int32Array(nu).fill(-1); g.idx.forEach((v, i) => { zu[v] = i; }); for (let i = 0; i < nv; i++) if (zu[von[i]] >= 0) g.naht.push(i, zu[von[i]]);
+  g.pkt = Uint16Array.from(new Set(t)); g.taste = g.s.map(() => ({ k: new THREE.BufferAttribute(new Int16Array(nv * 4), 4, true), n: new THREE.BufferAttribute(new Int8Array(nv * 4), 4, true), alt: true })); return g;
 }
+const erst = new Int32Array(nu).fill(-1); for (let i = nv - 1; i >= 0; i--) erst[von[i]] = i;
+const gY = new Float32Array(nu * 3), gN = new Float32Array(nu * 3), gM = new Float32Array(nu * 3), gC = new Float32Array(nu * 3), GMAX = 60;
+function gelenkTaste(g, j) {
+  const T = g.taste[j]; if (!T.alt) return; T.alt = false; const m = g.idx.length, R = g.r, a16 = g.n16, k0 = g.koef, L = g.n * R, o = j * R, f3 = GW[3] / 1.5, c = new Float32Array(R), M = new Float32Array(nb * 9);
+  for (let i = 0; i < nb; i++) { qa.fromArray(g.quat[j], 4 * i).normalize(); const e = m4.makeRotationFromQuaternion(qa).elements, z = 9 * i; M[z] = e[0]; M[z + 1] = e[4]; M[z + 2] = e[8]; M[z + 3] = e[1]; M[z + 4] = e[5]; M[z + 5] = e[9]; M[z + 6] = e[2]; M[z + 7] = e[6]; M[z + 8] = e[10]; }
+  gC.fill(0);
+  for (let i = 0; i < m; i++) { const v = 3 * g.idx[i], w0 = wu[v], w1 = wu[v + 1], w3 = wu[v + 2]; let x = 0, y = 0, z = 0;
+    for (let r = 0; r < R; r++) { const q = k0[o + r] + (S ? w0 * k0[L + o + r] + w1 * k0[2 * L + o + r] + w3 * k0[3 * L + o + r] + f3 * k0[4 * L + o + r] : 0); if (r < a16) { const p = 3 * (r * m + i); x += q * g.f16[p]; y += q * g.f16[p + 1]; z += q * g.f16[p + 2]; } else { const p = 3 * ((r - a16) * m + i); x += q * g.f8[p]; y += q * g.f8[p + 1]; z += q * g.f8[p + 2]; } }
+    gC[v] = x; gC[v + 1] = y; gC[v + 2] = z; }
+  // Fläche in dieser Haltung: Knochenverformung und Verschiebung, daraus die Flächenrichtung
+  const P = g.ort; for (const u of g.pkt) { const v = 3 * u, e = 4 * erst[u], h = 9 * ski[e], X = xu[v], Y = xu[v + 1], Z = xu[v + 2], a = nn[v], b = nn[v + 1], d = nn[v + 2]; let x = 0, y = 0, z = 0, na = 0, nb_ = 0, nc = 0;
+    for (let q = 0; q < 4; q++) { const w = wgt[e + q] / 255; if (!w) continue; const B = ski[e + q], n = 9 * B, l = 3 * B, X0 = X - J.bind[l], Y0 = Y - J.bind[l + 1], Z0 = Z - J.bind[l + 2]; x += w * (M[n] * X0 + M[n + 1] * Y0 + M[n + 2] * Z0 + P[j][l]); y += w * (M[n + 3] * X0 + M[n + 4] * Y0 + M[n + 5] * Z0 + P[j][l + 1]); z += w * (M[n + 6] * X0 + M[n + 7] * Y0 + M[n + 8] * Z0 + P[j][l + 2]);
+      na += w * (M[n] * a + M[n + 1] * b + M[n + 2] * d); nb_ += w * (M[n + 3] * a + M[n + 4] * b + M[n + 5] * d); nc += w * (M[n + 6] * a + M[n + 7] * b + M[n + 8] * d); }
+    const cx = gC[v], cy = gC[v + 1], cz = gC[v + 2]; gY[v] = x + M[h] * cx + M[h + 1] * cy + M[h + 2] * cz; gY[v + 1] = y + M[h + 3] * cx + M[h + 4] * cy + M[h + 5] * cz; gY[v + 2] = z + M[h + 6] * cx + M[h + 7] * cy + M[h + 8] * cz; gM[v] = na; gM[v + 1] = nb_; gM[v + 2] = nc; gN[v] = gN[v + 1] = gN[v + 2] = 0; }
+  const t = g.tri; for (let f = 0; f < t.length; f += 3) { const i = t[f] * 3, l = t[f + 1] * 3, k = t[f + 2] * 3, ax = gY[l] - gY[i], ay = gY[l + 1] - gY[i + 1], az = gY[l + 2] - gY[i + 2], bx = gY[k] - gY[i], by = gY[k + 1] - gY[i + 1], bz = gY[k + 2] - gY[i + 2], x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx;
+    gN[i] += x; gN[i + 1] += y; gN[i + 2] += z; gN[l] += x; gN[l + 1] += y; gN[l + 2] += z; gN[k] += x; gN[k + 1] += y; gN[k + 2] += z; }
+  const K = T.k.array, N = T.n.array, Z = g.naht, fk = 32767 / GMAX;
+  for (let i = 0; i < Z.length; i += 2) { const p = 4 * Z[i], v = 3 * g.idx[Z[i + 1]], x = gC[v], y = gC[v + 1], z = gC[v + 2], h = 9 * ski[p], l = 1 / (Math.sqrt(gN[v] * gN[v] + gN[v + 1] * gN[v + 1] + gN[v + 2] * gN[v + 2]) || 1), g0 = Math.min(Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) / .15, 1) * (1 - fest[p + 1] / 255) * 63.5, dx = gN[v] * l - gM[v], dy = gN[v + 1] * l - gM[v + 1], dz = gN[v + 2] * l - gM[v + 2];
+    K[p] = clamp(x * fk, -32767, 32767); K[p + 1] = clamp(y * fk, -32767, 32767); K[p + 2] = clamp(z * fk, -32767, 32767); N[p] = clamp((M[h] * dx + M[h + 3] * dy + M[h + 6] * dz) * g0, -127, 127); N[p + 1] = clamp((M[h + 1] * dx + M[h + 4] * dy + M[h + 7] * dz) * g0, -127, 127); N[p + 2] = clamp((M[h + 2] * dx + M[h + 5] * dy + M[h + 8] * dz) * g0, -127, 127); }
+  T.k.needsUpdate = T.n.needsUpdate = true;
+}
+let gAkt = null, gTeil = -1;                                                // gerade angelegte Übung und Abschnitt
+function gelenke(g, s) {                                                    // zwei Nachbarhaltungen anlegen und dazwischen gleiten
+  if (!g || s <= 0 && g.s[0] === 0 && !zeig) { KW.value.set(0, 0); return; } let i = 0; while (i < g.n - 2 && s > g.s[i + 1]) i++; gelenkTaste(g, i); gelenkTaste(g, i + 1);
+  if (gAkt !== g || gTeil !== i) { gAkt = g; gTeil = i; geo.setAttribute('k0', g.taste[i].k); geo.setAttribute('k1', g.taste[i + 1].k); geo.setAttribute('n0', g.taste[i].n); geo.setAttribute('n1', g.taste[i + 1].n); }
+  const u = clamp((s - g.s[i]) / (g.s[i + 1] - g.s[i]), 0, 1); KW.value.set(1 - u, u);
+}
+const gelenkVorrat = () => { const g = zeig ? UE[zeig].gelenk : UE && UE.squat.gelenk; if (g) { const j = g.taste.findIndex(t => t.alt); if (j >= 0) gelenkTaste(g, j); } };      // die übrigen Haltungen nach und nach, je Bild eine
 function korrektur(qp) {                                                    // Zusatz dreht sich oben mit dem Becken, unten mit dem Oberschenkel
   const ql = bones[J.schenkel[0]].quaternion, qr = bones[J.schenkel[1]].quaternion, rel = zeig ? qa.copy(bones[J.becken].quaternion).invert() : null;
   for (let i = 0; i < hn * 3; i += 3) { const u = clamp((hr[i + 1] - 235) / 75, 0, 1), o = u * u * (3 - 2 * u); kv.set(hkor[i], hkor[i + 1], hkor[i + 2]); if (o < 1) { kw_.copy(kv).applyQuaternion(hr[i] > 0 ? ql : qr); if (rel) kw_.applyQuaternion(rel); } if (!zeig) kv.applyQuaternion(qp); if (o < 1) kv.lerp(kw_, 1 - o); hp[i] += kv.x; hp[i + 1] += kv.y; hp[i + 2] += kv.z; }
@@ -77,8 +106,8 @@ function koerper() {
     for (let i = 0; i < N3; i++) { const w = s < 3 ? hw[3 * (i / 3 | 0) + s] : g; S.mw[i] = S.m[i] * w; for (let k = 0; k < KS; k++) S.cw[k * N3 + i] = (k < KS16 ? S.c16[k * N3 + i] / 32767 : S.c8[(k - KS16) * N3 + i] / 127) * w; }
   });
   for (let i = 0; i < hn; i++) for (let c = 0; c < 2; c++) { const o = 2 * i + c, b = hao[o], A = S && S.hao; if (zeig) { ha[o] = UE[zeig].hao[i]; continue; } let v = b; if (A) for (let s = 0; s < NS; s++) v += (s < 3 ? hw[3 * i + s] : Math.min(GW[s], 1)) * (A[s][o] - b); ha[o] = clamp(v, 0, 255); }
-  if (zeig) gelenke(UE[zeig]);
-  if (zeig) { const F = UE.farbe, w = GW.map(x => Math.min(x, 1)), k = 1 / Math.max(1, w.reduce((a, b) => a + b, 0) * .8), l = c => { const b = Math.log(F[0][c]); let v = b; for (let s = 0; s < NS; s++) v += k * w[s] * (Math.log(F[s + 1][c]) - b); return Math.exp(v); }; SAU.value.set(l(0), l(1), l(2)); }
+  if (UE) for (const e of ['squat', 'bench', 'pullup']) for (const t of UE[e].gelenk.taste) t.alt = true;
+  if (UE) { const F = UE.farbe, w = GW.map(x => Math.min(x, 1)), k = 1 / Math.max(1, w.reduce((a, b) => a + b, 0) * .8), l = c => { const b = Math.log(F[0][c]); let v = b; for (let s = 0; s < NS; s++) v += k * w[s] * (Math.log(F[s + 1][c]) - b); return Math.exp(v); }; SAU.value.set(l(0), l(1), l(2)); }
   aA.needsUpdate = true; hautNeu = hoseNeu = true; bild = [-1, -1, -1];
 }
 
@@ -172,8 +201,8 @@ vec3 studioU(vec3 n,vec3 v,float sicht){ vec3 ax=cross(v,vec3(0.,0.,1.)), q=n*v.
   return mix(studio(n,v,0.),studio(n,v,1.),smoothstep(.80,1.03,r)*smoothstep(.45,.95,sicht)*.8); }`;
 const vHaut = KANTE + `#include <common>
 #include <skinning_pars_vertex>
-varying vec3 vN,vP; varying vec2 vU; varying float vY,vR,vD; varying vec2 vO; varying vec3 vKa; varying vec4 vG0,vG1,vG2; attribute vec4 fest,ka0,ka1; attribute vec3 k0,k1,k2,n0,n1,n2; uniform sampler2D tG; uniform vec3 kw; uniform float ks,mir; uniform vec4 qr[${nb}],qd[${nb}];
-void main(){ vU=uv; vR=position.y; float unter=fest.x,voll=fest.y; vD=unter; vO=vec2(fest.z*1.5,fest.w); vKa=vec3(kante(ka0,ka1),ka1.zw);
+varying vec3 vN,vP; varying vec2 vU; varying float vY,vR,vD; varying vec2 vO; varying vec3 vKa; varying vec4 vG0,vG1,vG2; attribute vec4 fest,ka0,ka1; attribute vec4 kb0,kb1; attribute vec3 k0,k1,n0,n1; uniform sampler2D tG; uniform vec2 kw; uniform float tief,mir; uniform vec4 qr[${nb}],qd[${nb}];
+void main(){ vU=uv; vR=position.y; float unter=fest.x,voll=fest.y; vD=unter; vO=vec2(fest.z*1.5,fest.w); { vec4 a=mix(ka0,kb0,tief), b=mix(ka1,kb1,tief); vKa=vec3(kante(a,b),b.zw); }
 int gi=gl_VertexID*3; vG0=texelFetch(tG,ivec2(gi%${GB},gi/${GB}),0); gi++; vG1=texelFetch(tG,ivec2(gi%${GB},gi/${GB}),0); gi++; vG2=texelFetch(tG,ivec2(gi%${GB},gi/${GB}),0);
 #include <beginnormal_vertex>
 #include <skinbase_vertex>
@@ -183,29 +212,29 @@ int gi=gl_VertexID*3; vG0=texelFetch(tG,ivec2(gi%${GB},gi/${GB}),0); gi++; vG1=t
 if(voll>0.){ ivec4 k=ivec4(skinIndex); vec4 r=qr[k.x]*skinWeight.x+qr[k.y]*skinWeight.y+qr[k.z]*skinWeight.z+qr[k.w]*skinWeight.w, d=qd[k.x]*skinWeight.x+qd[k.y]*skinWeight.y+qd[k.z]*skinWeight.z+qd[k.w]*skinWeight.w;   // Becken: Volumen bleibt erhalten
   float l=1./length(r); r*=l; d*=l; vec3 p=position+2.*cross(r.xyz,cross(r.xyz,position)+r.w*position)+2.*(r.w*d.xyz-d.w*r.xyz+cross(r.xyz,d.xyz));
   transformed=mix(transformed,p,voll); objectNormal=mix(objectNormal,normal+2.*cross(r.xyz,cross(r.xyz,normal)+r.w*normal),voll); }
-if(kw.x+kw.y+kw.z>0.){ mat3 L=mat3(boneMatX); transformed+=L*(k0*kw.x+k1*kw.y+k2*kw.z)*ks; objectNormal+=L*(n0*kw.x+n1*kw.y+n2*kw.z)*2.; }        // Übung: Schulter, Achsel und Ellbogen rund
+if(kw.x+kw.y>0.){ mat3 L=mat3(bindMatrixInverse)*mat3(boneMatX); transformed+=L*(k0*kw.x+k1*kw.y)*60.; objectNormal+=L*(n0*kw.x+n1*kw.y)*2.; }        // Gelenke: Form von Knie, Ellbogen, Schulter in dieser Haltung
 vec4 w=modelMatrix*vec4(transformed,1.); vec3 nw=mat3(modelMatrix)*objectNormal; vY=w.y; if(mir>.5){w.y=-w.y;nw.y=-nw.y;}
 vN=mat3(viewMatrix)*nw; vec4 mv=viewMatrix*w; vP=mv.xyz; gl_Position=projectionMatrix*mv;
 vec4 t=projectionMatrix*(mv-vec4(0.,0.,16.*unter,0.)); gl_Position.z=t.z/t.w*gl_Position.w; }`;                                  // Haut unter der Hose liegt in der Tiefe immer hinter dem Stoff
 const fHaut = a => LICHT + `
-uniform sampler2D tA,tO,tM; uniform float an[11],puls,wahl; varying vec3 vN,vP; varying vec2 vU; varying float vY,vR,vD; varying vec2 vO; varying vec3 vKa; varying vec4 vG0,vG1,vG2; uniform vec3 sauber; uniform float liegt;
+uniform sampler2D tA,tO,tM; uniform float an[11],puls,wahl; varying vec3 vN,vP; varying vec2 vU; varying float vY,vR,vD; varying vec2 vO; varying vec3 vKa; varying vec4 vG0,vG1,vG2; uniform vec3 sauber; uniform float liegt,da,mir;
 ${UEBL}
 int gruppe(out float e){ float v[11]=float[11](vG0.x,vG0.y,vG0.z,vG0.w,vG1.x,vG1.y,vG1.z,vG1.w,vG2.x,vG2.y,vG2.z); int k=0; e=v[0]; for(int i=1;i<11;i++) if(v[i]>e){ e=v[i]; k=i; } e-=.5; return k; }   // stärkste Gruppe an dieser Stelle, e: Abstand zu ihrem Rand
 void main(){ vec3 n=normalize(vN); vec3 o=texture2D(tO,vU).rgb; float tu=max(tief,ueb), ao=mix(mix(o.r,o.g,tief),o.b*vO.x,ueb), e; int k=gruppe(e);   // Verdeckung: r stehend, g unten, b ohne Hose
   if(wahl>.5){ gl_FragColor=vec4(e>0.?float(k)*20./255.:1.,0.,0.,1.); return; }                       // Antippen: Gruppe unter dem Finger
-  eng=smoothstep(.02,.25,tief)*smoothstep(445.,470.,vR)*smoothstep(548.,532.,vR);
-  float rein=vKa.y*ueb; vec3 c=(ueb>.5?studioU(n,normalize(-vP),vKa.x*smoothstep(.50,.85,vKa.z)*mix(1.,.12,liegt*smoothstep(425.,462.,vR))):studio(n,normalize(-vP),smoothstep(mix(.38,.6,tu),mix(.8,1.02,tu),min(ao,mix(o.b,1.,tu)))*(1.-.92*eng)))*gain(mix(vY,vR,.55+.45*ueb)), li=c; { vec3 t=texture2D(tA,vU).rgb; float h=min(1.,vO.y*1.6)*tu; c*=mix(t,dot(t,vec3(.299,.587,.114))*vec3(1.03,.995,.965),h)*2.; c=mix(c,li*sauber*2.,rein); } c*=mix(vec3(1.),mix(vec3(.40,.27,.23),vec3(1.),smoothstep(.14,.50,o.b)),1.-smoothstep(.05,.4,tu))*exp(vO.y*.85*tu*(1.-rein));   // Achsel warm dunkel wie im Gemini-Bild, bei erhobenen Armen nicht
+  float u2=da*max(ueb,mix(.65,1.,smoothstep(.0,.45,tief))), rein=vKa.y*da, sicht=mix(1.,vKa.x,da); eng=(1.-da)*smoothstep(.02,.25,tief)*smoothstep(445.,470.,vR)*smoothstep(548.,532.,vR);
+  vec3 c=mix(studio(n,normalize(-vP),smoothstep(mix(.38,.6,tu),mix(.8,1.02,tu),min(ao,mix(o.b,1.,tu)))*(1.-.92*eng)*smoothstep(.25,.75,sicht)),studioU(n,normalize(-vP),vKa.x*smoothstep(.50,.85,vKa.z)*mix(1.,.12,liegt*smoothstep(425.,462.,vR))),u2)*gain(mix(vY,vR,.55+.45*max(ueb,tief*.6))), li=c; { vec3 t=texture2D(tA,vU).rgb; float h=0.; c*=mix(t,dot(t,vec3(.299,.587,.114))*vec3(1.03,.995,.965),h)*2.; } c*=mix(vec3(1.),mix(vec3(.40,.27,.23),vec3(1.),smoothstep(.14,.50,o.b)),(1.-smoothstep(.05,.4,tu))*(1.-rein));   // Achsel warm dunkel wie im Gemini-Bild, bei erhobenen Armen nicht
   
   float sch=pow(clamp((ao+.04)/(o.b+.04),.02,1.12),.85); sch=max(sch,.5*(1.-smoothstep(0.,.06,vD))); sch=mix(sch,pow(clamp(vKa.z*1.12+.06,0.,1.),.8),rein); sch=mix(sch,max(sch,.8),smoothstep(.3,.8,vD)*max(an[5],an[6])); c*=sch; c=mix(c,vec3(dot(li,vec3(.3,.59,.11)))*vec3(.17,.165,.165)*sch,smoothstep(.75,.98,vD));       // unter der Hose nie Haut, nur Stoffton
   float fw=fwidth(e), s=an[k]; if(s>.003){                                                                             // Muskel im Gemini-Look: Zeichnung aus der Textur, Licht vom Studio
     float w=max(fw,.012), in1=smoothstep(.0,.05+w,e), schein=smoothstep(-.2,.0,e)*(1.-in1), hl=dot(li,vec3(.3,.59,.11));
     vec3 m=(vec3(hl)*.92+max(li-vec3(li.r),0.)*.55)*texture2D(tM,vU).rgb/.42; m*=mix(sch,1.,.55+.45*step(.02,vD)); m=m*(1.+.10*puls)+vec3(.075,.008,.004)*(1.+puls);
     c=mix(c,c*vec3(1.25,.80,.76)+vec3(.05,.004,0.),schein*s*.6); c=mix(c,m*.5,schein*s*smoothstep(.6,.95,vD)); c=mix(c,m,in1*min(1.,s*1.5)*mix(.55,1.,s)); }
-  gl_FragColor=vec4(c,${a}); }`;
+  if(!gl_FrontFacing&&mir<.5&&vD<.5) c=texture2D(tA,vU).rgb*vec3(.20,.13,.11)*mix(vec3(1.),vec3(1.6,.4,.35),max(an[k],0.)*.8); gl_FragColor=vec4(c,${a}); }`;
 const vHose = KANTE + `
-varying float vK; attribute vec4 ka0,ka1; varying vec3 vN,vP,vR; varying float vY,vF; varying float vA,vZ; uniform float an[11]; attribute vec4 zone; attribute vec3 ruhe; attribute vec2 offen2; attribute float falte; uniform float mir,tief;
+varying float vK; attribute vec4 ka0,ka1,kb0,kb1; varying vec3 vN,vP,vR; varying float vY,vF; varying float vA,vZ; uniform float an[11]; attribute vec4 zone; attribute vec3 ruhe; attribute vec2 offen2; attribute float falte; uniform float mir,tief;
 void main(){ vZ=smoothstep(.25,.7,dot(zone,vec4(an[5],an[6],an[8],an[1])))*(1.-smoothstep(-40.,-24.,ruhe.z)*smoothstep(4.,-4.,abs(ruhe.x)-clamp((ruhe.y-266.)*.85,-6.,17.)));   // vorn in der Mitte bleibt der Stoff immer deckend
- vK=kante(ka0,ka1); vR=ruhe; vF=falte; vA=mix(offen2.x,offen2.y,tief); vec4 w=modelMatrix*vec4(position,1.); vec3 nw=mat3(modelMatrix)*normal; vY=w.y; if(mir>.5){w.y=-w.y;nw.y=-nw.y;} vN=mat3(viewMatrix)*nw; vec4 mv=viewMatrix*w; vP=mv.xyz; gl_Position=projectionMatrix*mv; }`;
+ vK=kante(mix(ka0,kb0,tief),mix(ka1,kb1,tief)); vR=ruhe; vF=falte; vA=mix(offen2.x,offen2.y,tief); vec4 w=modelMatrix*vec4(position,1.); vec3 nw=mat3(modelMatrix)*normal; vY=w.y; if(mir>.5){w.y=-w.y;nw.y=-nw.y;} vN=mat3(viewMatrix)*nw; vec4 mv=viewMatrix*w; vP=mv.xyz; gl_Position=projectionMatrix*mv; }`;
 const fHose = a => LICHT + UEBL + `
 varying float vK;
 varying vec3 vN,vP,vR; varying float vY,vF,vA,vZ;
@@ -219,7 +248,7 @@ void main(){ vec3 n=normalize(vN); bool innen=dot(n,vP)>0.; float oben=smoothste
   float xb=y>302.?mix(18.,25.,(y-302.)/40.):mix(8.,18.,(y-284.)/18.);                                          // Nähte wie auf dem Gemini-Bild
   float s=0.; s=max(s,naht(ax-xv,.42)*step(4.,vR.z)); s=max(s,naht(ax-xh,.42)*step(vR.z,-10.)); s*=frei;
   s=max(s,naht(y-wy+12.5,.45)); s=max(s,naht(y-hy-4.,.42)*.9); s=max(s,naht(y-hy,.5)*.6); s=max(s,naht(y-wy,.5)*.6);
-  vec3 c=ueb>.5?studioU(n,normalize(-vP),vK*smoothstep(.45,.8,vA)*(1.-.8*smoothstep(.01,.12,vF))*smoothstep(26.,64.,abs(vR.x)+max(vR.y-318.,0.)*2.))*gain(vR.y)*vec3(.93,.925,.92):studio(n,normalize(-vP),smoothstep(.3,.75,vA)*(1.-.6*smoothstep(.02,.2,vF))*mix(1.,smoothstep(26.,64.,abs(vR.x)+max(vR.y-318.,0.)*2.),ueb))*gain(mix(vY,vR.y,.55+.45*ueb))*vec3(.93,.925,.92);
+  vec3 c=ueb>.5?studioU(n,normalize(-vP),vK*smoothstep(.45,.8,vA)*(1.-.8*smoothstep(.01,.12,vF))*smoothstep(26.,64.,abs(vR.x)+max(vR.y-318.,0.)*2.))*gain(vR.y)*vec3(.93,.925,.92):studio(n,normalize(-vP),smoothstep(.3,.75,vA)*(1.-.6*smoothstep(.02,.2,vF))*mix(1.,smoothstep(26.,64.,abs(vR.x)+max(vR.y-318.,0.)*2.),ueb))*gain(mix(vY,vR.y,.55+.45*max(ueb,tief*.6)))*vec3(.93,.925,.92);
   c*=1.-.55*s; c*=max(.5,(1.-.5*smoothstep(.02,.3,vF))*mix(.5,1.06,smoothstep(.1,.85,vA)));
   float hell=mix(.35,1.,smoothstep(.25,.8,vA)); vec3 h1=normalize(vec3(-.42,.62,.66)+normalize(-vP)); c+=vec3(.046,.047,.047)*pow(max(dot(n,h1),0.),4.)*hell*(1.-.5*bund); c*=1.+.22*smoothstep(.02,.2,-vF);   // matter Stoff, Faltenrücken heller
 
@@ -239,10 +268,10 @@ void main(){ vec3 n=normalize(vN), v=normalize(-vP), li=studio(n,v,1.), r=reflec
   else c=vec3(.05,.42,.40)*(.30+h);
   c*=mix(.12,1.,vA)*(1.-smoothstep(790.,980.,vY)); gl_FragColor=vec4(c,${a}); }`;
 const QR = { value: Array.from({ length: nb }, () => new THREE.Vector4()) }, QD = { value: Array.from({ length: nb }, () => new THREE.Vector4()) };
-const TIEF = { value: 0 }, AN = { value: new Array(NG).fill(0) }, UEB = { value: 0 }, KW = { value: new THREE.Vector3() }, KSK = { value: 1 }, PULS = { value: 0 }, RK = { value: new Array(6).fill(0) }, SAU = { value: new THREE.Vector3(.5, .5, .5) }, LIEGT = { value: 0 };
-const mk = (v, f, k, m) => new THREE.ShaderMaterial({ uniforms: { tA: { value: zA.texture }, tO: { value: zO.texture }, tK: { value: kugel[k] }, g: { value: k ? J.gain[k] : GAIN }, mir: { value: m }, tief: TIEF, qr: QR, qd: QD, tM: { value: mus }, tG: { value: tG }, ueb: UEB, kw: KW, ks: KSK, rk: RK, sauber: SAU, liegt: LIEGT, an: AN, puls: PULS, wahl: { value: 0 } }, vertexShader: v, fragmentShader: f(m ? 'clamp(1.-vY/95.,0.,1.)' : '1.') });
+const TIEF = { value: 0 }, AN = { value: new Array(NG).fill(0) }, UEB = { value: 0 }, UEDA = { value: 0 }, KW = { value: new THREE.Vector2() }, PULS = { value: 0 }, RK = { value: new Array(6).fill(0) }, SAU = { value: new THREE.Vector3(.5, .5, .5) }, LIEGT = { value: 0 };
+const mk = (v, f, k, m) => new THREE.ShaderMaterial({ uniforms: { tA: { value: zA.texture }, tO: { value: zO.texture }, tK: { value: kugel[k] }, g: { value: k ? J.gain[k] : GAIN }, mir: { value: m }, tief: TIEF, qr: QR, qd: QD, tM: { value: mus }, tG: { value: tG }, ueb: UEB, da: UEDA, kw: KW, rk: RK, sauber: SAU, liegt: LIEGT, an: AN, puls: PULS, wahl: { value: 0 } }, vertexShader: v, fragmentShader: f(m ? 'clamp(1.-vY/95.,0.,1.)' : '1.') });
 const mats = [mk(vHaut, fHaut, 0, 0), mk(vHose, fHose, 1, 0), mk(vHaut, fHaut, 0, 1), mk(vHose, fHose, 1, 1), mk(vGer, fGer, 0, 0), mk(vGer, fGer, 0, 1)]; mats[5].side = THREE.DoubleSide;
-mats[1].side = mats[3].side = THREE.DoubleSide; mats[2].side = THREE.BackSide; mats[1].transparent = true; mats[2].transparent = mats[3].transparent = false;
+mats[0].side = mats[1].side = mats[3].side = THREE.DoubleSide; mats[2].side = THREE.BackSide; mats[1].transparent = true; mats[2].transparent = mats[3].transparent = false;
 
 /* ---------- Szene ---------- */
 const bones = Array.from({ length: nb }, () => new THREE.Bone()), inv = bones.map((_, i) => new THREE.Matrix4().makeTranslation(-J.bind[3 * i], -J.bind[3 * i + 1], -J.bind[3 * i + 2])), skel = new THREE.Skeleton(bones, inv);
@@ -264,7 +293,7 @@ void main(){ vec2 u=vec2((ab.x+q.x*ab.z+417.)/1280.,1.-(ab.y+(1.-q.y)*ab.w)/900.
 const sB = new THREE.Scene(); sB.add(boden); const c2 = new THREE.Camera();
 
 const ruhig = matchMedia('(prefers-reduced-motion: reduce)').matches; let winkel = 0, zeit = 0, neu = true, bild = [-1, -1, -1];
-const tv = new THREE.Vector3(), tw = new THREE.Vector3(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), qc = new THREE.Quaternion();
+const tv = new THREE.Vector3(), tw = new THREE.Vector3(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), qc = new THREE.Quaternion(), m4 = new THREE.Matrix4();
 function beckenknochen() {                                                  // Doppelquaternionen für Becken und Oberschenkel
   const b0 = bones[J.becken].quaternion;
   for (let i = 0; i < nb; i++) { const q = bones[i].quaternion, s = q.dot(b0) < 0 ? -1 : 1, t = tv.set(-J.bind[3 * i], -J.bind[3 * i + 1], -J.bind[3 * i + 2]).applyQuaternion(q).add(bones[i].position), x = q.x * s, y = q.y * s, z = q.z * s, w = q.w * s;
@@ -283,7 +312,7 @@ function stellungUeb(s) {
     for (let k = 0; k < zwei; k++) { const o = (((v + k) * n + a) * nb + i), p = o + nb, q = k ? qb : qa; q.set(E.quat[4 * o], E.quat[4 * o + 1], E.quat[4 * o + 2], E.quat[4 * o + 3]).normalize(); qc.set(E.quat[4 * p], E.quat[4 * p + 1], E.quat[4 * p + 2], E.quat[4 * p + 3]).normalize(); q.slerp(qc, u);
       const z = k ? tw : tv; for (let d = 0; d < 3; d++) z.setComponent(d, E.ort[3 * o + d] * (1 - u) + E.ort[3 * p + d] * u); }
     bones[i].quaternion.copy(zwei > 1 ? qa.slerp(qb, w) : qa); bones[i].position.copy(zwei > 1 ? tv.lerp(tw, w) : tv); }
-  beckenknochen(); KW.value.set(Math.max(1 - 2 * s, 0), 1 - Math.abs(2 * s - 1), Math.max(2 * s - 1, 0));
+  beckenknochen(); gelenke(E.gelenk, s);
   const B = d => { const f = v => E.bar[3 * (v * n + a) + d] * (1 - u) + E.bar[3 * (v * n + a + 1) + d] * u; return f(v) * (1 - w) + (w > 0 ? f(v + 1) * w : 0); };
   for (const g of E.geraete) for (const m of g.netz) if (g.art === 'bank') m.scale.y = 1 + (S ? clamp(mischung(UE.ruecken), -7, 7) : 0) / 157; else m.position.set(B(0), B(1), B(2));
   if (hoseNeu) hoseUeb(E); const q = bones[J.becken].quaternion, o = tv.set(...UE.becken).applyQuaternion(q).negate().add(bones[J.becken].position); for (const m of stoffN) { m.quaternion.copy(q); m.position.copy(o); }
@@ -293,24 +322,22 @@ function hoseUeb(E) {                                                       // S
   if (korr) korrektur();
   stoffflaeche(); hoseNeu = false;
 }
+function anlegen(e) { const a = e ? UE[e] : UE.stand, b = e ? a : UE.squat; for (const j of [0, 1]) { geo.setAttribute('ka' + j, a.att['ka' + j]); geo.setAttribute('kb' + j, b.att['ka' + j]); hg.setAttribute('ka' + j, a.hatt['ka' + j]); hg.setAttribute('kb' + j, b.hatt['ka' + j]); } }   // Verdeckung und freie Sicht zum Kantenlicht: Stand und Hocke bzw. Übung
 function umschalten(e) {                                                    // zwischen Stehen und Übungshaltung wechseln (während das Bild kurz ausgeblendet ist)
-  if (e === zeig) return; if (!zeig) vorher = winkel; zeig = e; zeit = 0; vel = 0; zielW = null; UEB.value = e ? 1 : 0; LIEGT.value = e === 'bench' ? 1 : 0; TIEF.value = 0; KW.value.set(0, 0, 0); winkel = e ? BLICKU[e] * RAD : vorher; FOCUS = AUSSCHNITT[e];
+  if (e === zeig) return; if (!zeig) vorher = winkel; zeig = e; zeit = 0; vel = 0; zielW = null; UEB.value = e ? 1 : 0; LIEGT.value = e === 'bench' ? 1 : 0; TIEF.value = 0; KW.value.set(0, 0); winkel = e ? BLICKU[e] * RAD : vorher; FOCUS = AUSSCHNITT[e];
   for (const n of ['bench', 'pullup']) for (const g of UE[n].geraete) for (const m of g.netz) m.visible = n === e;
-  if (e) { const E = UE[e]; for (const n in E.att) geo.setAttribute(n, E.att[n]); for (const n in E.hatt) hg.setAttribute(n, E.hatt[n]); KSK.value = E.skal; for (let i = 0; i < nv; i++) fest[4 * i + 2] = E.ao[von[i]]; bF.needsUpdate = true; } else for (const m of stoffN) { m.quaternion.identity(); m.position.set(0, 0, 0); }
+  anlegen(e); if (e) { const E = UE[e]; for (let i = 0; i < nv; i++) fest[4 * i + 2] = E.ao[von[i]]; bF.needsUpdate = true; } else for (const m of stoffN) { m.quaternion.identity(); m.position.set(0, 0, 0); }
   koerper(); formNeu = false; resetCam(true); stellung(0); markView(); neu = true;
 }
 async function ladeUebungen() {
   const D = await (await fetch(PFAD + 'uebung.json')).json();
-  for (const n of ['bench', 'pullup']) {
-    const E = D[n], idx = new Uint16Array(bytes(E.idx)), k = new Int16Array(bytes(E.k)), m = new Int8Array(bytes(E.n)), zu = new Int32Array(nu).fill(-1); idx.forEach((v, i) => { zu[v] = i; });
-    E.quat = new Int16Array(bytes(E.quat)); E.ort = new Float32Array(bytes(E.ort)); E.ao = new Uint8Array(bytes(E.ao)); E.hao = new Uint8Array(bytes(E.hao)); E.hose = E.hose.map(h => new Int16Array(bytes(h))); E.att = {};
-    const ka = new Uint8Array(bytes(E.kante)), hk = new Uint8Array(bytes(E.hkante)); E.hatt = {}; for (let j = 0; j < 2; j++) { const a = new Uint8Array(nv * 4), b = new Uint8Array(hn * 4); for (let i = 0; i < nv * 4; i++) a[i] = ka[8 * von[i >> 2] + 4 * j + (i & 3)]; for (let i = 0; i < hn * 4; i++) b[i] = hk[8 * (i >> 2) + 4 * j + (i & 3)]; E.att['ka' + j] = new THREE.BufferAttribute(a, 4, true); E.hatt['ka' + j] = new THREE.BufferAttribute(b, 4, true); }
-    E.k = k; E.n = m; E.dk = new Int8Array(bytes(E.dk)); E.dn = new Int8Array(bytes(E.dn)); E.idx = idx; E.zv = []; for (let i = 0; i < nv; i++) if (zu[von[i]] >= 0) E.zv.push(i, zu[von[i]]);
-    for (let j = 0; j < 3; j++) { E.att['k' + j] = new THREE.BufferAttribute(new Int16Array(nv * 4), 4, true); E.att['n' + j] = new THREE.BufferAttribute(new Int8Array(nv * 4), 4, true); }
+  for (const n of ['bench', 'pullup', 'stand', 'squat']) {
+    const E = D[n]; E.att = {}; E.hatt = {}; const ka = new Uint8Array(bytes(E.kante)), hk = new Uint8Array(bytes(E.hkante)); for (let j = 0; j < 2; j++) { const a = new Uint8Array(nv * 4), b = new Uint8Array(hn * 4); for (let i = 0; i < nv * 4; i++) a[i] = ka[8 * von[i >> 2] + 4 * j + (i & 3)]; for (let i = 0; i < hn * 4; i++) b[i] = hk[8 * (i >> 2) + 4 * j + (i & 3)]; E.att['ka' + j] = new THREE.BufferAttribute(a, 4, true); E.hatt['ka' + j] = new THREE.BufferAttribute(b, 4, true); }
+    if (E.gelenk) gelenkDaten(E.gelenk); if (!E.quat) continue; E.quat = new Int16Array(bytes(E.quat)); E.ort = new Float32Array(bytes(E.ort)); E.ao = new Uint8Array(bytes(E.ao)); E.hao = new Uint8Array(bytes(E.hao)); E.hose = E.hose.map(h => new Int16Array(bytes(h)));
     for (const g of E.geraete) { const G = new THREE.BufferGeometry(); at(G, 'position', Float32Array.from(new Int16Array(bytes(g.pos)), x => x / 25), 3); at(G, 'nm', new Int8Array(bytes(g.nm)), 4); at(G, 'schatten', Float32Array.from(new Uint8Array(bytes(g.ao)), x => x / 255), 1); G.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes(g.idx)), 1));
       g.netz = [[dreh, mats[4]], [drehS, mats[5]]].map(([z, m]) => { const x = new THREE.Mesh(G, m); x.frustumCulled = false; x.visible = false; z.add(x); return x; }); }
   }
-  D.armt = new Uint8Array(bytes(D.armt)); D.armf = new Uint8Array(bytes(D.armf)); UE = D; neu = true;
+  D.armt = new Uint8Array(bytes(D.armt)); D.armf = new Uint8Array(bytes(D.armf)); UE = D; UEDA.value = 1; anlegen(''); formNeu = true;
 }
 function stellung(t) {                                                      // t in Sekunden
   if (zeig) return stellungUeb(ruhig ? .45 : weg(zeig, t));
@@ -323,7 +350,7 @@ function stellung(t) {                                                      // t
     const w = tv.length(); if (w < 1e-5) return; const p = bones[J.eltern[k]].quaternion; qc.setFromAxisAngle(tv.divideScalar(w), w).premultiply(p).multiply(qa.copy(p).invert()); const o = tw.copy(bones[k].position);
     for (const i of kinder[e]) { bones[i].quaternion.premultiply(qc); bones[i].position.sub(o).applyQuaternion(qc).add(o); } });
   beckenknochen();
-  TIEF.value = J.tiefe[a] * (1 - u) + J.tiefe[b] * u; hose(a, b, u);
+  TIEF.value = J.tiefe[a] * (1 - u) + J.tiefe[b] * u; if (UE) gelenke(UE.squat.gelenk, TIEF.value); hose(a, b, u);
 }
 
 /* ---------- Bildausschnitt, Zoom, Verschieben (Einheit: Bildpunkte des Gemini-Bilds, 432 x 720) ---------- */
@@ -362,7 +389,7 @@ function size() {
 function draw() {
   if (hautNeu) haut();
   const m = karte(), w = innerWidth, h = innerHeight; kamera(m); UB.ab.value.set(m.cx - m.ax / m.s, m.cy - m.ay / m.s, w / m.s, h / m.s); UB.px.value.set(2.2 * m.s / w, 2.2 * m.s / h);
-  if (zeig) { const c = Math.cos(winkel), s = Math.sin(winkel), a = ((Math.atan2(.93 * s - .36 * c, .93 * c + .36 * s) / Math.PI * 3) % 6 + 6) % 6, i = Math.floor(a) % 6; RK.value.fill(0); RK.value[i] = 1 - (a - Math.floor(a)); RK.value[(i + 1) % 6] = a - Math.floor(a); }   // Richtung des Kantenlichts am Körper
+  if (UE) { const c = Math.cos(winkel), s = Math.sin(winkel), a = ((Math.atan2(.93 * s - .36 * c, .93 * c + .36 * s) / Math.PI * 3) % 6 + 6) % 6, i = Math.floor(a) % 6; RK.value.fill(0); RK.value[i] = 1 - (a - Math.floor(a)); RK.value[(i + 1) % 6] = a - Math.floor(a); }   // Richtung des Kantenlichts am Körper
   dreh.rotation.y = drehS.rotation.y = winkel; szene.updateMatrixWorld(true); spiegel.updateMatrixWorld(true); skel.update();
   r.setRenderTarget(rt); r.setClearColor(0, 0); r.clear(); r.render(spiegel, cam3); r.setRenderTarget(null); r.setClearColor(0x070b0a, 1); r.clear(); r.render(sB, c2); r.render(szene, cam3);
 }
@@ -436,7 +463,7 @@ addEventListener('resize', size); koerper(); stellung(0); size(); resetCam(true)
 const geladen = ladeStufen().then(ladeUebungen).then(() => { document.body.dataset.stufen = 1; }).catch(e => console.error(e));
 window.avatar = { state, koerper, karte: () => karte(), stellung, groupAt, select, setEx, resetCam, kam, zoomAt, geladen, an(w) { AN.value = w; }, puls(p) { PULS.value = p; }, el,
   set(o) { if (o.reset) resetAll(); if (o.muscle !== undefined) state.muscle = o.muscle; if (o.fat !== undefined) state.fat = o.fat; if (o.groups) Object.assign(state.groups, o.groups); updaters.forEach(u => u()); formNeu = true; },
-  zeige(t, a, ex = '') { halt = true; state.ex = ''; zeit = 0; if (ex !== zeig) umschalten(ex); if (formNeu) { koerper(); formNeu = false; } if (ex) stellungUeb(t); else stellung(t); winkel = a * RAD; draw(); }, get zeig() { return zeig; }, szene, weiter() { halt = false; }, get winkel() { return winkel / RAD; }, zeit: () => zeit, dichte: () => dichte };
+  zeige(t, a, ex = '') { halt = true; state.ex = ''; zeit = 0; if (ex !== zeig) umschalten(ex); if (formNeu) { koerper(); formNeu = false; } if (ex) stellungUeb(t); else stellung(t); winkel = a * RAD; draw(); }, get zeig() { return zeig; }, szene, weiter() { halt = false; }, nah(x, y, z, h) { const v = tv.set(x, y, z).applyMatrix4(cam3.matrixWorldInverse), c = [J.xc + F * v.x / -v.z, J.ppy - F * v.y / -v.z]; kam.cx = kam.tcx = c[0]; kam.cy = kam.tcy = c[1]; kam.z = kam.tz = innerWidth / 2 / h / fitScale(area()); draw(); resetCam(true); }, get winkel() { return winkel / RAD; }, zeit: () => zeit, dichte: () => dichte };
 let halt = false;
 requestAnimationFrame(function loop(t) {
   requestAnimationFrame(loop); const roh = (t - t0) / 1000 || 0, dt = Math.min(.05, roh); t0 = t; if (halt) return;
@@ -451,6 +478,7 @@ requestAnimationFrame(function loop(t) {
   if (!ziehen && Math.abs(vel) > .02) { winkel += vel * dt; vel *= Math.exp(-dt * 3.2); markView(); neu = true; }
   if (Math.abs(kam.tcx - kam.cx) + Math.abs(kam.tcy - kam.cy) > .05 || Math.abs(kam.tz - kam.z) > 1e-4) { const k = Math.min(1, dt * 10); kam.cx += (kam.tcx - kam.cx) * k; kam.cy += (kam.tcy - kam.cy) * k; kam.z += (kam.tz - kam.z) * k; neu = true; }
   { const z = schubZiel(); if (Math.abs(z - schub) > .3) { schub += (z - schub) * Math.min(1, dt * 8); neu = true; } else schub = z; }
+  if (UE && !wechsel && (zeig || state.ex === 'squat')) gelenkVorrat();
   leuchten(dt); if (neu) { neu = false; draw(); }
 });
 

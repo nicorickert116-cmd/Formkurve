@@ -1,4 +1,4 @@
-"""Übungen für die Seite: Haltungen über den Weg s, Gelenkausgleich, ruhende Hose je Körperstufe, Verdeckung, Geräte -> seite4/uebung.json"""
+"""Übungen für die Seite: Haltungen über den Weg s, Gelenkform aus gelenk.py (auch für die Kniebeuge), ruhende Hose je Körperstufe, Verdeckung, Geräte -> seite4/uebung.json"""
 import json,base64,os,sys
 import uebung as U; from uebung import *; from geraet import *; from ao_u import ZB
 from scipy.spatial.transform import Rotation as Ro
@@ -20,11 +20,21 @@ for s in ST:
         m=(seite==k)&(armw>.9); hk=m&(handw>.9); c=np.array([(D[m&(handw<.5)]*(w_:=np.exp(-((tau[m&(handw<.5)]-t)/.09)**2))[:,None]).sum(0)/max(w_.sum(),1e-6) for t in tg]); h_=D[hk].mean(0); c=c*(1-st_(1.75,2.,tg))[:,None]+h_*st_(1.75,2.,tg)[:,None]; q.append(gaussian_filter1d(c,1.,axis=0,mode='nearest'))
     kurv.append(np.round(np.array(q),3).ravel().tolist())
 print('Armversatz an der Hand je Stufe',[np.round(np.array(k).reshape(2,NT,3)[0,-1],1).tolist() for k in kurv])
-# Körperform je Stufe wie auf der Seite, Arme auf der Knochenlinie: der Gelenkausgleich wird für jede Stufe eigens gerechnet
-sj=json.load(open(Zi+'stufen.json')); fo=np.frombuffer(base64.b64decode(sj['form']),'<i2').reshape(-1,nu,3)
-def schieb(q):
-    k=np.array(kurv[q]).reshape(2,NT,3); t=tau/2*(NT-1); i=np.minimum(t.astype(int),NT-2); u=(t-i)[:,None]; return (k[seite,i]*(1-u)+k[seite,i+1]*u)*fade[:,None]
-FORM=[X]+[X+fo[q]/32767*sj['ds'][q]-schieb(q) for q in(0,1,2)]; FORM.append(FORM[2]+1.5*(fo[3]/32767*sj['ds'][3]-schieb(3)))      # dazu Stufe 1 mit viel Fett
+def gelenkform(name):
+    '''Verschiebungen aller Schlüsselhaltungen und Stufen als wenige Grundformen: fein (16 Bit) für die großen, 8 Bit für die kleinen'''
+    g=np.load(f'w/gelenk_{name}.npz'); C=g['C'].astype(float); KN=C.shape[1]; idx=np.nonzero(np.abs(C).max((0,1,3))>.05)[0]; C=C[:,:,idx]; F=np.concatenate([C[0],C[1]-C[0],C[2]-C[0],C[3]-C[0],C[4]-C[2]]).reshape(5*KN,-1); A=C.reshape(5*KN,-1)
+    w_,V=np.linalg.eigh(A@A.T); V=V[:,::-1]; e=[]
+    for r in range(6,24):
+        q=A-V[:,:r]@(V[:,:r].T@A); e=np.linalg.norm(q.reshape(5*KN,-1,3),axis=2)
+        if np.percentile(e,99.9)<.45 and e.max()<1.3: break
+    Bs=V[:,:r].T@A; Bs/=np.linalg.norm(Bs,axis=1,keepdims=True); ko=F@Bs.T; mx=np.abs(Bs).max(1); hub=mx*np.abs(ko).max(0); n16=int((hub>1.6).sum()); o=np.argsort(-hub); Bs,ko,mx=Bs[o],ko[:,o],mx[o]
+    q16=np.round(Bs[:n16]/mx[:n16,None]*32767).astype('<i2'); q8=np.round(Bs[n16:]/mx[n16:,None]*127).astype('i1'); koef=(ko*mx).reshape(5,KN,r); koef[...,:n16]/=32767; koef[...,n16:]/=127
+    Qk=[]
+    for G in g['G']: q=Ro.from_matrix(G).as_quat(); Qk.append(np.round(q,5).ravel().tolist())
+    print(name,'Grundformen',r,'fein',n16,'Punkte',len(idx),'Rest max %.2f 99,9%% %.2f px'%(e.max(),np.percentile(e,99.9)),flush=True)
+    return dict(s=np.round(g['S'],4).tolist(),r=r,n16=n16,idx=b6(idx.astype('<u2').tobytes()),f16=b6(q16.tobytes()),f8=b6(q8.tobytes()),koef=b6(koef.astype('<f4').tobytes()),quat=Qk,ort=[np.round(o_,3).ravel().tolist() for o_ in g['O']])
+def rand(was):
+    a=np.load(f'w/ao_u_{was}.npz'); ka=np.c_[a['ka'],np.load('w/rein.npz')['m'],a['a']]; return b6(np.round(ka.clip(0,1)*255).astype('u1').tobytes())
 aus={}
 for name,was,fu in(('bench','bank',bank),('pullup','zug',zug)):
     vs=VC if was=='bank' else [0.]; Q=[];Op=[];Ba=[]
@@ -33,19 +43,15 @@ for name,was,fu in(('bench','bank',bank),('pullup','zug',zug)):
             G,O,P_,_=fu(s,c) if was=='bank' else fu(s); Q.append(Ro.from_matrix(G).as_quat()); Op.append(O); Ba.append(P_)
     Q=np.array(Q); 
     for i in range(1,len(Q)): f=(Q[i]*Q[0 if i%NS==0 else i-1]).sum(1)<0; Q[i][f]*=-1
-    KS_=[];NS_=[]
-    for XF in FORM:
-        K=[];N=[]
-        for s in(0,.5,1.): G,O,_,_=fu(s); a,b=U.ausgleich(G,O,XF); K.append(a); N.append(b)
-        KS_.append(np.stack(K,1)); NS_.append(np.stack(N,1))
-    K,N=KS_[0],NS_[0]; dK=np.stack([k-K for k in KS_[1:4]]+[KS_[4]-KS_[2]]); dN=np.stack([k-N for k in NS_[1:4]]+[NS_[4]-NS_[2]]); print('Unterschied zu Stufe 2 max px',np.abs(dK).max((1,2,3)).round(1)); idx=np.nonzero((np.abs(np.stack(KS_)).max((0,2,3))>.05)|(np.abs(np.stack(NS_)).max((0,2,3))>.015))[0]; sd_=np.abs(dK).max(); sk=np.abs(K).max(); print(name,'Ausgleich Punkte',len(idx),'max px',sk.round(1),'Normale',np.abs(N).max().round(2))
     ho=[]
     for s in '2'+ST: y=np.load(f'w/hu_{was}{s}.npz')['Y'].astype(float); y=np.r_[y,y[rv]-vnorm(y,Tg)[rv]*1.7]-[0,300,0]; ho.append(np.round(y*200).clip(-32767,32767).astype('<i2'))
     a=np.load(f'w/ao_u_{was}.npz'); b2=np.load('w/ao_2.npz')['b']; ver=np.clip(a['a']/np.maximum(b2,.05),0,1.5); ha=np.r_[a['h'],a['h'][rv]]; ka=np.c_[a['ka'],np.load('w/rein.npz')['m'],a['a']]; hk_=np.c_[np.r_[a['kh'],a['kh'][rv]],np.zeros((len(ha),2))]
     if was=='bank': ge=[dict(zip('VNMT',bank_(*ZB)),ao=a['g'],art='bank'),dict(zip('VNMT',hantel()),art='hantel')]
     else: st_=stange(); ge=[dict(V=st_[0]-[0,ZUG['y'],0],N=st_[1],M=st_[2],T=st_[3],art='stange')]
     gg=[dict(art=g['art'],n=len(g['V']),nt=len(g['T']),pos=b6(np.round(g['V']*25).astype('<i2').tobytes()),nm=b6(np.c_[np.round(g['N']*127),g['M']].astype('i1').tobytes()),ao=b6(np.round(np.clip(g.get('ao',np.ones(len(g['V']))),0,1)*255).astype('u1').tobytes()),idx=b6(g['T'].astype('<u2').tobytes())) for g in ge]
-    aus[name]=dict(vc=vs,quat=b6(np.round(Q*32767).astype('<i2').tobytes()),ort=b6(np.array(Op).astype('<f4').tobytes()),bar=np.round(Ba,3).ravel().tolist(),ni=len(idx),idx=b6(idx.astype('<u2').tobytes()),skal=float(sk),k=b6(np.round(K[idx]/sk*32767).astype('<i2').tobytes()),n=b6(np.round((N[idx]/2).clip(-1,1)*127).astype('i1').tobytes()),dskal=float(sd_),dk=b6(np.round(dK[:,idx]/sd_*127).astype('i1').tobytes()),dn=b6(np.round((dN[:,idx]/2).clip(-1,1)*127).astype('i1').tobytes()),ao=b6(np.round(ver/1.5*255).astype('u1').tobytes()),hose=[b6(h.tobytes()) for h in ho],kante=b6(np.round(ka.clip(0,1)*255).astype('u1').tobytes()),hkante=b6(np.round(hk_.clip(0,1)*255).astype('u1').tobytes()),hao=b6(np.round(ha.clip(0,1)*255).astype('u1').tobytes()),geraete=gg)
+    aus[name]=dict(vc=vs,quat=b6(np.round(Q*32767).astype('<i2').tobytes()),ort=b6(np.array(Op).astype('<f4').tobytes()),bar=np.round(Ba,3).ravel().tolist(),gelenk=gelenkform(name),ao=b6(np.round(ver/1.5*255).astype('u1').tobytes()),hose=[b6(h.tobytes()) for h in ho],kante=b6(np.round(ka.clip(0,1)*255).astype('u1').tobytes()),hkante=b6(np.round(hk_.clip(0,1)*255).astype('u1').tobytes()),hao=b6(np.round(ha.clip(0,1)*255).astype('u1').tobytes()),geraete=gg)
+def hrand(was): h=np.load(f'w/ao_u_{was}.npz')['kh']; return b6(np.round(np.c_[h,np.zeros((len(h),2))].clip(0,1)*255).astype('u1').tobytes())
+aus.update(stand=dict(kante=rand('stand'),hkante=hrand('stand')),squat=dict(kante=rand('squat'),hkante=hrand('squat'),gelenk=gelenkform('squat')))
 # ruhige Hautfarbe je Stufe (Mittel der Brust), für Achsel und Flanke in der Übung
 import cv2; sys.argv=['x','w/ph12.npz','w/fl12.npy']; from tex import texgeo; Ib,Bb=texgeo(X0); okb=Ib>=0; tb=T2[Ib[okb]]; bb=np.c_[1-Bb[okb].sum(1),Bb[okb]]; Qb=(X0[tb]*bb[...,None]).sum(1); kb=(np.abs(Qb[:,0])<50)&(Qb[:,1]>400)&(Qb[:,1]<500)&(Qb[:,2]>0); TSb=Ib.shape[0]; farbe=[]
 for s in '2'+ST: im=cv2.resize(cv2.imread(Zi+f'haut{s}.webp'),(TSb,TSb),interpolation=cv2.INTER_AREA)[...,::-1]/255.; farbe.append(np.median(im[okb][kb],0).round(4).tolist())

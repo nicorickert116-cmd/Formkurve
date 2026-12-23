@@ -12,6 +12,7 @@ Diese Testseite (`labs/avatar/`) ist nicht Teil der App.
 | Hose und Kniebeuge | in `assets/avatar.json`, `assets/stufen.json` | selbst erstellt (eigene Stoffsimulation `werkzeug/avatar3d/stoff.c`) | wie das Repo |
 | three.js r187 | `assets/three.core.min.js`, `assets/three.module.min.js` | https://threejs.org | **MIT** |
 | Punktverfolger CoTracker3 (offline) | nicht im Repo; seine verfolgten Hautpunkte wurden einmal genutzt, um Kamera und Grundform des 3D-Körpers zu bestimmen | Meta Platforms, https://github.com/facebookresearch/co-tracker | **CC BY-NC 4.0** (Code und Gewichte): nur nicht-kommerzielle Nutzung |
+| Gelenkform in den Übungen | `gelenk` in `assets/uebung.json`, `werkzeug/avatar3d/gelenk.tar.xz` | selbst berechnet mit `werkzeug/avatar3d/gelenk.py`; Vorbild für die Verformung von Knie, Ellbogen und Schulter ist der Körper MHR (Momentum Human Rig), Meta Platforms, https://github.com/facebookresearch/MHR. Das Modell selbst liegt nicht im Repo | MHR: **Apache 2.0** |
 | Anzeige und Bedienung | `main.js`, `index.html`, `style.css`, `sw.js` | selbst geschrieben (Darstellung mit three.js) | wie das Repo |
 | Schriften Barlow / Barlow Condensed | `fonts/*.woff2` | Jeremy Tribby, wie bereits in der App | **SIL Open Font License 1.1** |
 

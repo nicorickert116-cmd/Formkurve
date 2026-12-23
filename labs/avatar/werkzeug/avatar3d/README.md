@@ -21,11 +21,19 @@ Einheit: 1 = 1 Bildpunkt an der Drehachse, 356 je Meter; y nach oben, z nach vor
 | Schwacher Körper (Stufe 0) | `stufe0.py` (nach jedem Lauf von `ruhe_s.py` erneut starten) |
 | Kniebeuge | `squat.py` (Schwerpunkt über den Füßen), `waage.py` (Prüfung je Stufe) |
 | Hose | `hose_sport.py` (Schnitt und Stufe 2), `hose_s.py` (übrige Stufen), `stoff.c` |
-| Bankdrücken, Klimmzug | `uebung.py` (Haltung, Griff, Gelenkausgleich), `geraet.py` (Bank, Hantel, Stange), `hose_u.py`, `ao_u.py`, `rein.py` (Stellen mit Schatten aus dem Stand), `ueb_bild.py`, `klar.py` (Vorschau) |
+| Bankdrücken, Klimmzug | `uebung.py` (Haltung, Griff), `geraet.py` (Bank, Hantel, Stange), `hose_u.py`, `ao_u.py`, `rein.py` (Stellen mit Schatten aus dem Stand), `ueb_bild.py`, `klar.py` (Vorschau) |
+| Saubere Haut und Flanke | `haut_rein.py` (eingebrannte Schatten und Petrolstreifen heraus), `flanke.py` (harte Kante zum Rücken weich); Ausgang sind die Dateien aus Commit `6cd2a2a` (`w/haut_vor/`, `w/avatar_vor.json`, `w/stufen_vor.json`) |
+| Gelenke in allen Übungen | `vorlage.py` (Vorbildkörper MHR an den Avatar anpassen), `gelenk.py` (Vorbild in 7–8 Haltungen je Übung und 5 Körperstufen stellen, Form von Knie, Ellbogen, Schulter übernehmen) → `w/gelenk_*.npz`; `ao_sq.py`, `ao_u.py` (Verdeckung, freie Sicht zum Kantenlicht); Vorschau `gschau_lauf.py`, Nahaufnahmen der Seite `gelenke.py` |
 | Verdeckung, Muskelzeichnung | `ao_s.py`, `muskel.py`, `muskel2.py`, `muskel3.py` |
 | Nacken und Unterarme | `gruppe11.py` (Bereiche), `muskel4.py` (Zeichnung, braucht `w/mfertig.npz` aus `muskel3.py`) |
 | Ausgabe | `pack4.py` → `assets/avatar.json`, `stufen.json`, `haut*.webp`, `licht*.webp`; danach `ueb_pack.py` → `uebung.json` |
 | Prüfen | `shot5.py` (Bilder), `test5.py` (Bedienung), `punkte.py` (Markierung nur auf ihrem Muskel), `neben.py` |
+
+**Gelenke.** Die reine Knochenverformung knickt Knie und Ellbogen wie einen Schlauch. Darum wird der offene Körper MHR (Meta, Apache 2.0,
+Gelenkform aus Scans gelernt) einmal an den Avatar angepasst und in dieselben Haltungen gestellt; der Avatar folgt an den Gelenken dessen
+Oberfläche. Gespeichert ist nur die Abweichung zur Knochenverformung als wenige Grundformen (`gelenk` in `uebung.json`), im Achsenkreuz des
+Leitknochens. Der Schader muss sie mit `bindMatrixInverse` zurück in den Körper drehen, sonst wandert sie beim Drehen der Figur falsch mit.
+Nötig: `pip download mhr==1.2.2` und die Modelldateien `rig.npz`, `lod1.npz` in `/home/claude/mhr/k/assets`; `gelenk.tar.xz` enthält die fertige Anpassung.
 
 Die Seite (`../../main.js`, three.js) verschiebt bei jeder Reglerbewegung die Netzpunkte, rechnet die Flächenrichtungen neu
 und mischt Haut und Verdeckung einmal in eine Textur; danach kostet ein Bild nur noch Skelett, Stoff und Zeichnen.
