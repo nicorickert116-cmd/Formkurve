@@ -38,17 +38,28 @@ POS=sorted(HALT+[i for i,n in enumerate(NAMEN) if n.startswith('spine') and n.en
 for n_ in NAMEN:
     if n_.startswith('spine') and n_.endswith('_flexible') and 'length' not in n_: GRENZ[PI[n_]]=(-.35,.35)
     if 'clavicle_rx' in n_: GRENZ[PI[n_]]=(-.3,.3)
-def haltungen(Gs,Os,n=520):
+def haltungen_(Gs,Os,n=520,q0=None):
     Z=[]
     for G,O in zip(Gs,Os):
         Y=skin(G,O,XP,Wq,mk); i=na[km]; R=np.einsum('vb,bij->vij',Wq[i],G); u_,_,v_=np.linalg.svd(R); R=u_@v_; Z.append(Y[i]+np.einsum('vij,vj->vi',R,VR0[km]-XP[i]))
-    Z=torch.tensor(np.array(Z),dtype=torch.float32); K=len(Z); q=p.repeat(K,1); dq=torch.zeros(K,204,requires_grad=True); opt=torch.optim.Adam([dq],lr=.05); f1=FO[:1].repeat(K,1)
+    Z=torch.tensor(np.array(Z),dtype=torch.float32); K=len(Z); q=p.repeat(K,1) if q0 is None else q0; dq=torch.zeros(K,204,requires_grad=True); opt=torch.optim.Adam([dq],lr=.05); f1=FO[:1].repeat(K,1)
     # Start: Wurzel grob ausrichten
     with torch.no_grad(): v0=torch.tensor(VR0[km],dtype=torch.float32); 
     for it in range(n):
         opt.zero_grad(); v=punkte(f1,q+dq*pf,False)[0][:,kt]*CM; e2=((v-Z)**2).sum(2); e=((64*((1+e2/64).sqrt()-1))*gw).sum(1).sum()/NZ+.6*(dq*pf)[:,[PI[k] for k in NAMEN if 'spine' in k and k in PI and PI[k] in POS]].pow(2).sum()+.05*(dq*pf)[:,[i for i in POS if i>5]].pow(2).sum()+200*grenze(q+dq*pf); e.backward(); opt.step()
         if it in(int(n*.45),int(n*.75)): [g.__setitem__('lr',g['lr']*.35) for g in opt.param_groups]
-    r=(e2.detach()*gw).sum(1)/NZ; print('  Restabstand px',np.sqrt(r.numpy()).round(1),flush=True); return (q+dq*pf).detach(),Z.numpy()
+    r=(e2.detach()*gw).sum(1)/NZ; print('  Restabstand px',np.sqrt(r.numpy()).round(1),flush=True); return (q+dq*pf).detach(),Z.numpy(),r.numpy()
+def haltungen(Gs,Os):
+    """verirrte Anpassungen starten von der nächsten guten Haltung neu"""
+    q,Z,r=haltungen_(Gs,Os)
+    for v in range(3):
+        gut=r<max(2.2*np.median(r),1e-3)
+        if gut.all(): break
+        bad=np.nonzero(~gut)[0]; ok=np.nonzero(gut)[0]; q0=torch.stack([q[ok[np.abs(ok-b).argmin()]] for b in bad]); q1,_,r1=haltungen_(np.asarray(Gs)[bad],np.asarray(Os)[bad],420,q0)
+        for i,b in enumerate(bad):
+            if r1[i]<r[b]: q[b]=q1[i]; r[b]=r1[i]
+        print('  neu gestartet',bad,np.sqrt(r[bad]).round(1),flush=True)
+    return q,Z
 # --- Bindung: gewichtete Nachbarn auf dem MHR-Körper (gleiche Körperteile, ähnliche Flächenrichtung)
 sk_i=np.load('/home/claude/mhr/k/assets/lod1.npz'); si,sg=sk_i['skin_indices'],sk_i['skin_weights']; tn=lambda ks:np.array([any(k in g for k in ks) for g in GEL]); teil=lambda ks:(sg*tn(ks)[si]).sum(1)
 AM=teil(('uparm','lowarm','wrist','pinky','ring','middle','index','thumb')); UM=teil(('lowarm','wrist','pinky','ring','middle','index','thumb')); LM=teil(('upleg','lowleg','foot','talo','subt','transv','ball')); WM=teil(('lowleg','foot','talo','subt','transv','ball'))

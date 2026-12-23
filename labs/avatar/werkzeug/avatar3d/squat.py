@@ -8,6 +8,12 @@ for n in order:
     if n.endswith('_l'):
         a,b=B[n],B[n[:-2]+'_r']; m=(J0[a]+J0[b]*[-1,1,1])/2; 
         if any(k in n for k in('thigh','calf','foot','ball')): J0[a]=m; J0[b]=m*[-1,1,1]
+# Gelenke an ihre anatomische Stelle rücken (Kniescheibe, Ellbogenspitze und Schulterhöhe des Netzes sagen, wo sich gebeugt wird)
+import os as _os
+if not _os.environ.get('GELENK_ALT'):
+    for _sd,_sx in(('l',1),('r',-1)):
+        _h,_k,_f=(J0[B[n+_sd]] for n in('thigh_','calf_','foot_')); _k=_k+(_h-_k)/np.linalg.norm(_h-_k)*11.; J0[B['calf_'+_sd]]=_k
+        _u,_e,_w=(J0[B[n+_sd]] for n in('upperarm_','lowerarm_','hand_')); _e=_e+(_w-_e)/np.linalg.norm(_w-_e)*6.5; J0[B['lowerarm_'+_sd]]=_e; J0[B['upperarm_'+_sd]]=_u+np.array([-_sx*3.,11.,0.])
 # Zusatzknochen gegen "Bonbonpapier": Unterarm verdreht sich stufenweise (0, halb, ganz), Oberarm oben ohne Verdrehung
 order=list(order); par=list(par); _n0=len(order)
 for _sd in('l','r'):
@@ -27,13 +33,66 @@ def knee(H,A,L1,L2,pole):
 def ease(t): return t*t*t*(t*(6*t-15)+10)
 P=dict(becken=41.,brust=7.,knieaus=20.,yb=160.,ziel=6.)          # ziel: Schwerpunkt unten, z (Ferse -40, Knöchel -14, Ballen 35)
 ARM=[.16,-.72,.66,-.575,.52,.58]
+# Beugeachse des Ellbogens in der Ruhelage (aus dem Vorbildkörper MHR, seitengleich gemittelt): um sie klappt der Unterarm wie ein Scharnier
+_n=lambda v:v/np.linalg.norm(v)
+ACHSE={'l':_n(np.array([-.9415,-.309,.117])),'r':_n(np.array([-.9415,.309,-.117]))}
+def _dreh2(a,b): x=_n(a); y=_n(b-x*(b@x)); return np.stack([x,y,np.cross(x,y)],1)
+def scharnier(sd,u,l):
+    """Drehung von Ober- und Unterarm zu den Richtungen u, l: gebeugt wird genau um die Achse des Ellbogens"""
+    u0,l0=_n(J0[B['lowerarm_'+sd]]-J0[B['upperarm_'+sd]]),_n(J0[B['hand_'+sd]]-J0[B['lowerarm_'+sd]]); h=ACHSE[sd]; u,l=_n(u),_n(l); d=np.cos(max(np.arccos(np.clip(u@l,-1,1)),np.radians(25.)))
+    q=np.radians(np.linspace(-32,135,1337)); p=h*(h@l0); s_=l0-p; w=u0@p+np.cos(q)*(u0@s_)+np.sin(q)*(u0@np.cross(h,s_)); k0=w.argmax(); k=k0+np.abs(w[k0:]-d).argmin(); l1=R_(h,np.degrees(q[k]))@l0; n1=_n(np.cross(u0,l1)); sg=1. if n1@h>0 else -1.; n1=n1*sg; n=_n(np.cross(u,l))*sg
+    wi=lambda ax,a,b:np.degrees(np.arctan2(np.cross(a,b)@ax,a@b)); hu,hl=_n(h-u0*(h@u0)),_n(h-l1*(h@l1)); du,dl=wi(u0,n1,hu),wi(l1,n1,hl)
+    return _dreh2(u,R_(u,du)@n)@_dreh2(u0,h).T,_dreh2(l,R_(l,dl)@n)@_dreh2(l0,h).T
+def _twist(R,ax):
+    from scipy.spatial.transform import Rotation as Ro
+    q=Ro.from_matrix(R).as_quat(); a=2*np.arctan2(q[:3]@ax,q[3]); return np.degrees((a+np.pi)%(2*np.pi)-np.pi)
+def _bogen(a,b): a,b=_n(a),_n(b); c=np.cross(a,b); m=np.linalg.norm(c); return R_(c,np.degrees(np.arctan2(m,a@b))) if m>1e-9 else np.eye(3)
+def arm_setzen(sd,G,O,Ru,Rl,Rh,K,W):
+    """Knochen des Arms samt Verdrehknochen eintragen"""
+    u0,l0=_n(J0[B['lowerarm_'+sd]]-J0[B['upperarm_'+sd]]),_n(J0[B['hand_'+sd]]-J0[B['lowerarm_'+sd]]); i=B['upperarm_'+sd]; Gc=G[B['clavicle_'+sd]]; u=Ru@u0; sw=Gc@_bogen(u0,Gc.T@u); t=_twist(sw.T@Ru,u0); G[i]=Ru; G[B['upperarm0_'+sd]]=sw@R_(u0,t*.35); O[B['upperarm0_'+sd]]=O[i]
+    for n in('lowerarm_','lowerarm2_','lowerarm3_'): O[B[n+sd]]=K
+    tau=_twist(Rl.T@Rh,l0); G[B['lowerarm_'+sd]]=Rl; G[B['lowerarm2_'+sd]]=Rl@R_(l0,tau*.5); G[B['lowerarm3_'+sd]]=Rl@R_(l0,tau*.9); G[B['hand_'+sd]]=Rh; O[B['hand_'+sd]]=W; return tau
+if not _os.environ.get('GELENK_ALT'): import squat_alt as ALT
+def unterschenkel(sd,G,O,A,pl):
+    """Unterschenkel vom (neuen) Knie zum Knöchel A"""
+    fr=np.array([np.sin(np.radians(8))*(1 if sd=='l' else -1),0,np.cos(np.radians(8))]); K=O[B['calf_'+sd]]; G[B['calf_'+sd]]=frame(A-K,pl)@frame(J0[B['foot_'+sd]]-J0[B['calf_'+sd]],fr).T
+HUB={}
+# Hände unten übereinandergelegt vor der Brust (linke vorn auf dem rechten Handrücken) statt ineinander: Zielstellung und Verschiebung gegen die alte Haltung
+HAENDE=dict(auf=24.,vor=16.,neig=30.,mitte=4.,dick=14.,hoch=0.)
+def handrahmen(sd):
+    h=J0[B['hand_'+sd]]; sx=1 if sd=='l' else -1; f0=_n(np.mean([J0[B[f'{n}_01_{sd}']] for n in('index','middle','ring','pinky')],0)-h); k0=J0[B['index_01_'+sd]]-J0[B['pinky_01_'+sd]]; k0=_n(k0-f0*(k0@f0)); return np.stack([f0,k0,np.cross(f0,k0)],1)
+_HK={}
+def haende():
+    """einmal rechnen: Drehung und Ort beider Hände in der tiefen Hocke"""
+    if _HK: return _HK
+    Ga,Oa=ALT.pose_s(1.); a,g,n=(np.radians(HAENDE[k]) for k in('auf','vor','neig')); w=Ws[:,[i for i,q in enumerate(order) if any(k in q for k in('hand','index','middle','ring','pinky','thumb'))]].sum(1)>.6; mz=(Oa[B['hand_l']]+Oa[B['hand_r']])/2; mp=0
+    for sd in 'lr': q=w&(np.sign(X0[:,0])==(1 if sd=='l' else -1)); mp=mp+.5*((X0[q]-J0[B['hand_'+sd]])@Ga[B['hand_'+sd]].T+Oa[B['hand_'+sd]]).mean(0)
+    for sd,sx in(('l',1),('r',-1)):
+        f=_n(np.array([-sx*np.cos(a)*np.cos(g),np.sin(a),np.cos(a)*np.sin(g)])); p=np.array([0,-np.sin(n),-np.cos(n)]); p=_n(p-f*(p@f)); k=np.cross(p,f); k=k if k[1]>0 else -k; Rt=np.stack([f,k,np.cross(f,k)],1)@handrahmen(sd).T
+        V=(X0[w&(np.sign(X0[:,0])==sx)]-J0[B['hand_'+sd]])@Rt.T; ziel=np.array([sx*HAENDE['mitte'],mp[1]+HAENDE['hoch'],mp[2]])-np.array([0,-np.sin(n),-np.cos(n)])*sx*HAENDE['dick']/2; W=ziel-V.mean(0); _HK[sd]=(Ga[B['hand_'+sd]].T@Rt,W-Oa[B['hand_'+sd]],Rt)
+    return _HK
+def _teil(R,t):
+    from scipy.spatial.transform import Rotation as Ro
+    return Ro.from_rotvec(Ro.from_matrix(R).as_rotvec()*t).as_matrix()
 def pose_s(s):
-    """Haltung zur Tiefe s; die Hüfte steht so, dass der Schwerpunkt über der Fußmitte liegt"""
-    if s<1e-6: return haltung(0.,J0[B['thigh_l']][2])
-    z=lerp(SCHW0,P['ziel'],ease(min(s**.5,1.))); lo,hi=-170.,40.
-    for _ in range(26):
-        m=(lo+hi)/2; lo,hi=(m,hi) if schwerpunkt(*haltung(s,m))[2]<z else (lo,m)
-    return haltung(s,(lo+hi)/2)
+    """Haltung zur Tiefe s: Rumpf, Oberschenkel und Hände wie abgestimmt, gebeugt wird in den anatomischen Gelenken. Der Körper sitzt dabei um hub höher"""
+    Ga,Oa=ALT.pose_s(s); G,O=Ga.copy(),J0.copy()
+    if s<1e-6: return G,O
+    for i,n in enumerate(order):
+        p=par[i]
+        if n=='Root': continue
+        O[i]=Oa[i] if n=='pelvis' else O[p]+G[p]@(J0[i]-J0[p])
+    po=lambda ph:np.array([np.sin(np.radians(ph)),0,np.cos(np.radians(ph))]); pole=po(8+(P['knieaus']-8)*s); H=0.
+    for sd in 'lr': A=J0[B['foot_'+sd]]; K=O[B['calf_'+sd]]; L=np.linalg.norm(A-J0[B['calf_'+sd]]); q=K-A; H+=.5*(np.sqrt(max(L*L-q[0]**2-q[2]**2,0))-q[1])
+    hub=np.array([0,H,0]); O=O+hub
+    for sd,sx in(('l',1),('r',-1)):
+        A=J0[B['foot_'+sd]]; O[B['foot_'+sd]]=A; O[B['ball_'+sd]]=J0[B['ball_'+sd]]; unterschenkel(sd,G,O,A,pole*np.array([sx,1,1.]))
+        iu,il,ih=(B[k+sd] for k in('upperarm_','lowerarm_','hand_')); C=O[iu]; ta=ease(min(np.sqrt(s)*1.1,1.)); dR,dW,_=haende()[sd]; Rh=Ga[ih]@_teil(dR,ta); W=Oa[ih]+hub+dW*ta; L1,L2=np.linalg.norm(J0[il]-J0[iu]),np.linalg.norm(J0[ih]-J0[il]); K=knee(C,W,L1,L2,Ga[iu]@(J0[il]-J0[iu])); Ru,Rl=scharnier(sd,K-C,W-K); arm_setzen(sd,G,O,Ru,Rl,Rh,K,K+_n(W-K)*L2)
+        for i,n in enumerate(order):
+            if n.endswith('_'+sd) and any(k in n for k in('index','middle','ring','pinky','thumb')): G[i]=Rh@Ga[ih].T@Ga[i]; O[i]=O[par[i]]+G[par[i]]@(J0[i]-J0[par[i]])
+    HUB[round(float(s),6)]=O[B['pelvis']]-Oa[B['pelvis']]; return G,O
+if _os.environ.get('GELENK_ALT'):
+    def pose_s(s): import squat_alt; return squat_alt.pose_s(s)
 def haltung(s,hz):
     """s 0 = Stehen, 1 = unten. Liefert G (nb,3,3) Weltdrehung, O (nb,3) Gelenkorte"""
     out=[ (J0[B['calf_l']]-J0[B['foot_l']]) ]; side='l'; Hr,Kr,Ar=(J0[B[n]] for n in('thigh_l','calf_l','foot_l')); L1,L2=np.linalg.norm(Kr-Hr),np.linalg.norm(Ar-Kr)

@@ -24,10 +24,10 @@ for s in '012345':
     # Flecken an Beinen und Armen dämpfen: mittlere Größen gegen die weite Umgebung
     gebiet=np.maximum(bein,arm*(1-st(.2,.8,hand))); fern=D2.copy(); M=np.clip(gebiet+.02,0,1)[:,None]; a_=fern*M; b_=M.copy()
     for _ in range(420): a_=a_+.6*(Wm@a_-a_); b_=b_+.6*(Wm@b_-b_)
-    fern=a_/np.maximum(b_,1e-4); band=gl(D2,3)-fern; D3=D2-(gebiet*{'0':.95,'1':.95,'4':.95,'2':.9}.get(s,.82))[:,None]*band
+    fern=a_/np.maximum(b_,1e-4); band=gl(D2,3)-fern; D3=D2-(gebiet*{'0':.88,'1':.88,'4':.85}.get(s,.6))[:,None]*band
     d=auf(D3-V); d=cv2.resize(d,(H,H),interpolation=cv2.INTER_LINEAR) if TS!=H else d
     okh=cv2.resize(ok.astype(np.uint8),(H,H),interpolation=cv2.INTER_NEAREST)>0; fe=cv2.resize(auf(g),(H,H))[...,None] if TS!=H else auf(g)
-    glatt_=auf(D3); fk=auf(np.maximum(g[:,0]*.97,gebiet*(.85 if s in '014' else .7))[:,None]); aus=(lg+d)*(1-fk)+glatt_*fk; aus=np.where(okh[...,None],aus,0)
+    glatt_=auf(D3); fk=auf(np.maximum(g[:,0]*.97,gebiet*.12)[:,None]); aus=(lg+d)*(1-fk)+glatt_*fk; aus=np.where(okh[...,None],aus,0)
     from scipy.ndimage import distance_transform_edt; q=distance_transform_edt(~okh,return_distances=False,return_indices=True); aus=aus[q[0],q[1]]
     im=(np.exp(aus)*255).clip(0,255).astype(np.uint8); cv2.imwrite(f'seite4/haut{s}.webp',im,[cv2.IMWRITE_WEBP_QUALITY,93]); print(s,'r0 %.3f'%r0,'Petrol',(hellp>.3).mean().round(3),flush=True)
-cv2.imwrite('/tmp/b.png',np.hstack([cv2.resize(cv2.imread(p),(900,900),interpolation=cv2.INTER_AREA) for p in('w/haut_vor/haut2.webp','seite4/haut2.webp')]))
+cv2.imwrite('/tmp/ht.png',np.hstack([cv2.resize(cv2.imread(p),(900,900),interpolation=cv2.INTER_AREA) for p in('w/haut_vor/haut2.webp','seite4/haut2.webp')]))

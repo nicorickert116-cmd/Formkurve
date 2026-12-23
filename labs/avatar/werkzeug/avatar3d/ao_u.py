@@ -30,7 +30,7 @@ def fuellen(L,glaetten=None):
     s=sum(a for a,_ in L); c=sum(b for _,b in L); w=c+.35*(np.roll(c,1,1)+np.roll(c,-1,1))+.05*c.sum(1,keepdims=True)+1e-6; v=(s+.35*(np.roll(s,1,1)+np.roll(s,-1,1))+.05*s.sum(1,keepdims=True))/w; return v if glaetten is None else glaetten(v)
 if __name__=='__main__':
     for was,fu in(('bank',bank),('zug',zug)):
-        ge_=np.load('w/gelenk_'+dict(bank='bench',zug='pullup')[was]+'.npz'); KO=[ge_['C'][0,int(np.abs(ge_['S']-a).argmin())] for a in(0,.5,1)]; A=[];H=[];Ge=[];KA=[];KH=[]; h=np.load(f'w/hu_{was}2.npz')['Y']; k=B['pelvis']
+        ge_=np.load('w/weich_'+dict(bank='bench',zug='pullup')[was]+'.npz'); KO=[ge_['C'][0,int(np.abs(ge_['S']-a).argmin())] for a in(0,.5,1)]; A=[];H=[];Ge=[];KA=[];KH=[]; h=np.load(f'w/hu_{was}2.npz')['Y']; k=B['pelvis']
         for s,c in zip((0,.5,1),KO):
             G,O,P_,_=fu(s); Y=mit(G,O,X0,c); Y=Y-0*Y; hh=(h-J0[k])@G[k].T+O[k]; te=[(Y,T2,vnorm(Y,T2)),(hh,Th,vnorm(hh,Th))]
             if was=='bank': b=bank_(*ZB); te.append((b[0],b[3],b[1]))

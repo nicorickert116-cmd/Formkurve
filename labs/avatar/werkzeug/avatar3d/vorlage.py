@@ -29,7 +29,7 @@ def ruhefit(X,p0=None,f0=None,n1=220,n2=420):
             if it%6==0 or a_v is None:
                 with torch.no_grad(): vn=np.c_[v.numpy(),nm.numpy()*14]; a_v=torch.tensor(cKDTree(vn).query(np.c_[X[::3],N[::3]*14],workers=2)[1]); b_v=torch.tensor(cKDTree(np.c_[X,N*14]).query(vn,workers=2)[1])
             d1=((v[a_v]-Xt[wahl])*Nt[wahl]).sum(1); d1t=(v[a_v]-Xt[wahl]).norm(dim=1); d2=((v-Xt[b_v])*nm).sum(1); g1=gew[wahl]; g2=gew[b_v]; hu=lambda d,c:(c*c*((1+(d/c)**2).sqrt()-1))
-            e=(hu(d1,8.)*g1).mean()*2+(hu(d2,8.)*g2).mean()+.03*(d1t**2*g1).mean()+.02*ej+4e-2*(f**2).sum()+1.*(p*fre)[0,SKAL].pow(2).sum()
+            e=(hu(d1,8.)*g1).mean()*2+(hu(d2,8.)*g2).mean()+.03*(d1t**2*g1).mean()+.12*ej+4e-2*(f**2).sum()+1.*(p*fre)[0,SKAL].pow(2).sum()
         e=e+300*grenze(p); e.backward(); opt.step()
         if it in(n1,n1+n2//2): [g.__setitem__('lr',g['lr']*.4) for g in opt.param_groups]
     with torch.no_grad(): v,j=vor(); nm=tnorm(v,FT); d,_=cKDTree(v.numpy()).query(X); k=~KOPF&~FINGER; print('  Abstand Mittel %.2f 95%% %.2f px, Gelenke %.1f'%(d[k].mean(),np.percentile(d[k],95),(j[IM]-Jt[IA]).norm(dim=1).mean()),flush=True)

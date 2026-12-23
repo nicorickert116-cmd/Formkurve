@@ -222,10 +222,10 @@ ${UEBL}
 int gruppe(out float e){ float v[11]=float[11](vG0.x,vG0.y,vG0.z,vG0.w,vG1.x,vG1.y,vG1.z,vG1.w,vG2.x,vG2.y,vG2.z); int k=0; e=v[0]; for(int i=1;i<11;i++) if(v[i]>e){ e=v[i]; k=i; } e-=.5; return k; }   // stärkste Gruppe an dieser Stelle, e: Abstand zu ihrem Rand
 void main(){ vec3 n=normalize(vN); vec3 o=texture2D(tO,vU).rgb; float tu=max(tief,ueb), ao=mix(mix(o.r,o.g,tief),o.b*vO.x,ueb), e; int k=gruppe(e);   // Verdeckung: r stehend, g unten, b ohne Hose
   if(wahl>.5){ gl_FragColor=vec4(e>0.?float(k)*20./255.:1.,0.,0.,1.); return; }                       // Antippen: Gruppe unter dem Finger
-  float u2=da*max(ueb,mix(.65,1.,smoothstep(.0,.45,tief))), rein=vKa.y*da, sicht=mix(1.,vKa.x,da); eng=(1.-da)*smoothstep(.02,.25,tief)*smoothstep(445.,470.,vR)*smoothstep(548.,532.,vR);
-  vec3 c=mix(studio(n,normalize(-vP),smoothstep(mix(.38,.6,tu),mix(.8,1.02,tu),min(ao,mix(o.b,1.,tu)))*(1.-.92*eng)*smoothstep(.25,.75,sicht)),studioU(n,normalize(-vP),vKa.x*smoothstep(.50,.85,vKa.z)*mix(1.,.12,liegt*smoothstep(425.,462.,vR))),u2)*gain(mix(vY,vR,.55+.45*max(ueb,tief*.6))), li=c; { vec3 t=texture2D(tA,vU).rgb; float h=0.; c*=mix(t,dot(t,vec3(.299,.587,.114))*vec3(1.03,.995,.965),h)*2.; } c*=mix(vec3(1.),mix(vec3(.40,.27,.23),vec3(1.),smoothstep(.14,.50,o.b)),(1.-smoothstep(.05,.4,tu))*(1.-rein));   // Achsel warm dunkel wie im Gemini-Bild, bei erhobenen Armen nicht
+  float u2=da*.82, rein=vKa.y*da, sicht=mix(1.,vKa.x,da); eng=(1.-da)*smoothstep(.02,.25,tief)*smoothstep(445.,470.,vR)*smoothstep(548.,532.,vR);
+  vec3 c=mix(studio(n,normalize(-vP),smoothstep(mix(.38,.6,tu),mix(.8,1.02,tu),min(ao,mix(o.b,1.,tu)))*(1.-.92*eng)*smoothstep(.25,.75,sicht)),studioU(n,normalize(-vP),vKa.x*smoothstep(.50,.85,vKa.z)*mix(1.,.12,liegt*smoothstep(425.,462.,vR))),u2)*gain(mix(vY,vR,.55+.45*max(ueb,smoothstep(0.,.6,tief)))), li=c; { vec3 t=texture2D(tA,vU).rgb; float h=0.; c*=mix(t,dot(t,vec3(.299,.587,.114))*vec3(1.03,.995,.965),h)*2.; } c*=mix(vec3(1.),mix(vec3(.40,.27,.23),vec3(1.),smoothstep(.14,.50,o.b)),(1.-smoothstep(.05,.4,tu))*(1.-rein));   // Achsel warm dunkel wie im Gemini-Bild, bei erhobenen Armen nicht
   
-  float sch=pow(clamp((ao+.04)/(o.b+.04),.02,1.12),.85); sch=max(sch,.5*(1.-smoothstep(0.,.06,vD))); sch=mix(sch,pow(clamp(vKa.z*1.12+.06,0.,1.),.8),rein); sch=mix(sch,max(sch,.8),smoothstep(.3,.8,vD)*max(an[5],an[6])); c*=sch; c=mix(c,vec3(dot(li,vec3(.3,.59,.11)))*vec3(.17,.165,.165)*sch,smoothstep(.75,.98,vD));       // unter der Hose nie Haut, nur Stoffton
+  float sch=pow(clamp((ao+.04)/(o.b+.04),.02,1.12),.85); sch=max(sch,.5*(1.-smoothstep(0.,.06,vD))); sch=mix(sch,pow(clamp(vKa.z*1.12+.06,0.,1.),.8),max(rein,da*smoothstep(0.,.4,tief))); sch=mix(sch,max(sch,.8),smoothstep(.3,.8,vD)*max(an[5],an[6])); c*=sch; c=mix(c,vec3(dot(li,vec3(.3,.59,.11)))*vec3(.17,.165,.165)*sch,smoothstep(.75,.98,vD));       // unter der Hose nie Haut, nur Stoffton
   float fw=fwidth(e), s=an[k]; if(s>.003){                                                                             // Muskel im Gemini-Look: Zeichnung aus der Textur, Licht vom Studio
     float w=max(fw,.012), in1=smoothstep(.0,.05+w,e), schein=smoothstep(-.2,.0,e)*(1.-in1), hl=dot(li,vec3(.3,.59,.11));
     vec3 m=(vec3(hl)*.92+max(li-vec3(li.r),0.)*.55)*texture2D(tM,vU).rgb/.42; m*=mix(sch,1.,.55+.45*step(.02,vD)); m=m*(1.+.10*puls)+vec3(.075,.008,.004)*(1.+puls);
@@ -248,7 +248,7 @@ void main(){ vec3 n=normalize(vN); bool innen=dot(n,vP)>0.; float oben=smoothste
   float xb=y>302.?mix(18.,25.,(y-302.)/40.):mix(8.,18.,(y-284.)/18.);                                          // Nähte wie auf dem Gemini-Bild
   float s=0.; s=max(s,naht(ax-xv,.42)*step(4.,vR.z)); s=max(s,naht(ax-xh,.42)*step(vR.z,-10.)); s*=frei;
   s=max(s,naht(y-wy+12.5,.45)); s=max(s,naht(y-hy-4.,.42)*.9); s=max(s,naht(y-hy,.5)*.6); s=max(s,naht(y-wy,.5)*.6);
-  vec3 c=ueb>.5?studioU(n,normalize(-vP),vK*smoothstep(.45,.8,vA)*(1.-.8*smoothstep(.01,.12,vF))*smoothstep(26.,64.,abs(vR.x)+max(vR.y-318.,0.)*2.))*gain(vR.y)*vec3(.93,.925,.92):studio(n,normalize(-vP),smoothstep(.3,.75,vA)*(1.-.6*smoothstep(.02,.2,vF))*mix(1.,smoothstep(26.,64.,abs(vR.x)+max(vR.y-318.,0.)*2.),ueb))*gain(mix(vY,vR.y,.55+.45*max(ueb,tief*.6)))*vec3(.93,.925,.92);
+  vec3 c=ueb>.5?studioU(n,normalize(-vP),vK*smoothstep(.45,.8,vA)*(1.-.8*smoothstep(.01,.12,vF))*smoothstep(26.,64.,abs(vR.x)+max(vR.y-318.,0.)*2.))*gain(vR.y)*vec3(.93,.925,.92):studio(n,normalize(-vP),smoothstep(.3,.75,vA)*(1.-.6*smoothstep(.02,.2,vF))*mix(1.,smoothstep(26.,64.,abs(vR.x)+max(vR.y-318.,0.)*2.),ueb))*gain(mix(vY,vR.y,.55+.45*max(ueb,smoothstep(0.,.6,tief))))*vec3(.93,.925,.92);
   c*=1.-.55*s; c*=max(.5,(1.-.5*smoothstep(.02,.3,vF))*mix(.5,1.06,smoothstep(.1,.85,vA)));
   float hell=mix(.35,1.,smoothstep(.25,.8,vA)); vec3 h1=normalize(vec3(-.42,.62,.66)+normalize(-vP)); c+=vec3(.046,.047,.047)*pow(max(dot(n,h1),0.),4.)*hell*(1.-.5*bund); c*=1.+.22*smoothstep(.02,.2,-vF);   // matter Stoff, Faltenrücken heller
 
@@ -350,7 +350,7 @@ function stellung(t) {                                                      // t
     const w = tv.length(); if (w < 1e-5) return; const p = bones[J.eltern[k]].quaternion; qc.setFromAxisAngle(tv.divideScalar(w), w).premultiply(p).multiply(qa.copy(p).invert()); const o = tw.copy(bones[k].position);
     for (const i of kinder[e]) { bones[i].quaternion.premultiply(qc); bones[i].position.sub(o).applyQuaternion(qc).add(o); } });
   beckenknochen();
-  TIEF.value = J.tiefe[a] * (1 - u) + J.tiefe[b] * u; if (UE) gelenke(UE.squat.gelenk, TIEF.value); hose(a, b, u);
+  TIEF.value = J.tiefe[a] * (1 - u) + J.tiefe[b] * u; if (UE) gelenke(UE.squat.gelenk, TIEF.value); hose(a, b, u); const hb = J.hub[a] * (1 - u) + J.hub[b] * u; for (const m of stoffN) m.position.set(0, hb, 0);
 }
 
 /* ---------- Bildausschnitt, Zoom, Verschieben (Einheit: Bildpunkte des Gemini-Bilds, 432 x 720) ---------- */
@@ -473,7 +473,7 @@ requestAnimationFrame(function loop(t) {
   if (wechsel && t - wechsel > 190) { umschalten(soll); wechsel = 0; el.style.opacity = 1; }
   if (zeig && !ruhig && !wechsel) { zeit = (zeit + dt) % dauer(zeig); stellung(zeit); neu = true; }
   const uebt = state.ex === 'squat' && !ruhig && !zeig;
-  if (!zeig && !wechsel && (uebt || zeit > 0)) { zeit += dt; if (zeit >= DAUER) zeit = uebt ? zeit - DAUER : 0; stellung(zeit); neu = true; langsam = roh < .2 ? langsam * .97 + roh * .03 : langsam; if (langsam > .027 && dichte > 1.5) { dichte = Math.max(1.5, dichte - .5); langsam = .012; size(); } }   // nach „Aus“ die Wiederholung zu Ende führen; ist das Gerät zu langsam, etwas gröber zeichnen
+  if (!zeig && !wechsel && (uebt || zeit > 0)) { zeit += dt; if (zeit >= DAUER) zeit = uebt ? zeit - DAUER : 0; stellung(zeit); neu = true; langsam = roh < .2 ? langsam * .97 + roh * .03 : langsam; if (langsam > .034 && dichte > 2) { dichte = Math.max(2, dichte - .5); langsam = .012; size(); } }   // nach „Aus“ die Wiederholung zu Ende führen; ist das Gerät zu langsam, etwas gröber zeichnen
   if (zielW !== null) { winkel += (zielW - winkel) * Math.min(1, dt * 7); if (Math.abs(zielW - winkel) < .0005) { winkel = zielW; zielW = null; markView(); } neu = true; }
   if (!ziehen && Math.abs(vel) > .02) { winkel += vel * dt; vel *= Math.exp(-dt * 3.2); markView(); neu = true; }
   if (Math.abs(kam.tcx - kam.cx) + Math.abs(kam.tcy - kam.cy) > .05 || Math.abs(kam.tz - kam.z) > 1e-4) { const k = Math.min(1, dt * 10); kam.cx += (kam.tcx - kam.cx) * k; kam.cy += (kam.tcy - kam.cy) * k; kam.z += (kam.tz - kam.z) * k; neu = true; }

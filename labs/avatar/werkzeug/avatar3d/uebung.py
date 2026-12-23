@@ -22,8 +22,7 @@ def arm(sd,G,O,Bp,pw,pol,streck=None,tw0=1.):
     sx=1 if sd=='l' else -1; F0,u0,l0=HAND[sd]; st_=GRIFF['streck'] if streck is None else streck; iu,il,ih=(B[n+sd] for n in('upperarm_','lowerarm_','hand_')); C=O[iu]; L1,L2=np.linalg.norm(J0[il]-J0[iu]),np.linalg.norm(J0[ih]-J0[il]); k1=np.array([-sx,0,0.]); l=nz(Bp-C)
     for _ in range(12):
         lp=perp(l,k1); pp=perp(pw,k1); pp=perp(pp,lp); f1=lp*np.cos(np.radians(st_))-pp*np.sin(np.radians(st_)); p1=perp(pp,f1); Rh=np.stack([f1,k1,p1],1)@F0.T; W=Bp-f1*GRIFF['vor']-p1*GRIFF['ab']; D=min(np.linalg.norm(W-C),(L1+L2)*.995); K=knee(C,C+nz(W-C)*D,L1,L2,pol); l=nz(W-K)
-    u=nz(K-C); b0=perp(l0,u0); b1=-perp(pol,nz(W-C)); b1u=perp(b1,u) ; b1l=perp(b1,l); Ru=frame(-u,b1u)@frame(-u0,b0).T; b0l=perp(b0,l0); Rl=frame(-l,b1l)@frame(-l0,b0l).T
-    Gc=G[B['clavicle_'+sd]]; G[iu]=Ru; sw=Gc@arc(u0,Gc.T@u); T_=sw.T@Ru; G[B['upperarm0_'+sd]]=sw@arc_twist(T_,u0,.35); G[il]=Rl; O[il]=K; O[ih]=K+l*L2; O[B['upperarm0_'+sd]]=C; tau=twist(Rl.T@Rh,l0); G[B['lowerarm2_'+sd]]=Rl@R_(l0,tau*.5); G[B['lowerarm3_'+sd]]=Rl@R_(l0,tau*.9); O[B['lowerarm2_'+sd]]=O[B['lowerarm3_'+sd]]=K; G[ih]=Rh
+    u=nz(K-C); Ru,Rl=scharnier(sd,u,l); tau=arm_setzen(sd,G,O,Ru,Rl,Rh,K,K+l*L2)
     ax0=F0[:,1]*(-sx); ax0=ax0 if (np.cross(ax0,F0[:,0])@F0[:,2])>0 else -ax0                                 # Beugeachse der Finger
     for fi in('index','middle','ring','pinky'):                                                               # jedes Fingerglied liegt außen an der Stange an
         for j,g in enumerate(FING[sd][fi]): i=B[f'{fi}_0{j+1}_{sd}']; p=par[i]; O[i]=O[p]+G[p]@(J0[i]-J0[p]); G[i]=Rh@R_(ax0,g)
@@ -45,8 +44,9 @@ def kette(Gp,pc,loc,G=None):
         O[i]=O[p]+G[p]@(J0[i]-J0[p]); G[i]=G[p]@loc.get(n,np.eye(3))
     return G,O
 def bein(sd,G,O,A,pol,Rf):
-    H=O[B['thigh_'+sd]]; rH,rK,rA=(J0[B[n+sd]] for n in('thigh_','calf_','foot_')); L1,L2=np.linalg.norm(rK-rH),np.linalg.norm(rA-rK); K=knee(H,A,L1,L2,pol); sx=1 if sd=='l' else -1; fr=np.array([np.sin(np.radians(8))*sx,0,np.cos(np.radians(8))]); fw=pol
-    G[B['thigh_'+sd]]=frame(K-H,fw)@frame(rK-rH,fr).T; G[B['calf_'+sd]]=frame(A-K,fw)@frame(A*0+rA-rK,fr).T; O[B['calf_'+sd]]=K; O[B['foot_'+sd]]=A; G[B['foot_'+sd]]=Rf; i=B['ball_'+sd]; O[i]=A+Rf@(J0[i]-J0[B['foot_'+sd]]); G[i]=Rf
+    """Oberschenkel wie abgestimmt (dazu passt die Hose), Unterschenkel vom anatomischen Knie; der Fuß rückt dafür auf dem Boden nach"""
+    JA=ALT.J0; H=O[B['thigh_'+sd]]; rH,rK,rA=(JA[B[n+sd]] for n in('thigh_','calf_','foot_')); K=knee(H,A,np.linalg.norm(rK-rH),np.linalg.norm(rA-rK),pol); sx=1 if sd=='l' else -1; fr=np.array([np.sin(np.radians(8))*sx,0,np.cos(np.radians(8))]); it,ic,iF=(B[n+sd] for n in('thigh_','calf_','foot_'))
+    G[it]=frame(K-H,pol)@frame(rK-rH,fr).T; O[ic]=H+G[it]@(J0[ic]-J0[it]); L=np.linalg.norm(J0[iF]-J0[ic]); d=A-O[ic]; A=np.array([A[0],A[1],O[ic][2]+np.sqrt(max(L*L-d[0]**2-d[1]**2,0))]); unterschenkel(sd,G,O,A,pol); O[iF]=A; G[iF]=Rf; i=B['ball_'+sd]; O[i]=A+Rf@(J0[i]-J0[iF]); G[i]=Rf
 # ---------- Bankdrücken ----------
 BANK=dict(y=157.,griff=126.,zu=48.)
 def bank(s,c=0.):

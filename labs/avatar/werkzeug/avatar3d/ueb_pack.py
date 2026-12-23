@@ -12,7 +12,7 @@ for s in '2'+ST:
 # Mittellinie der Arme je Stufe: in der Übung sitzen Arm und Hand genau auf den Knochen, damit die Hand die Stange trifft
 armw=np.clip(Ws[:,[i for i,q in enumerate(order) if any(k in q for k in('upperarm','lowerarm','hand','index','middle','ring','pinky','thumb'))]].sum(1),0,1); handw=Ws[:,[i for i,q in enumerate(order) if any(k in q for k in('hand','index','middle','ring','pinky','thumb'))]].sum(1); tau=np.zeros(len(X0)); seite=(X0[:,0]<0).astype(int); from scipy.ndimage import gaussian_filter1d
 for k,sd in enumerate('lr'):
-    m=(seite==k)&(armw>.02); a_,b_,c_=(J0[B[q+sd]] for q in('upperarm_','lowerarm_','hand_')); t1=((X0-a_)@(b_-a_))/((b_-a_)@(b_-a_)); t2=((X0-b_)@(c_-b_))/((c_-b_)@(c_-b_)); u_=Ws[:,[B[q+sd] for q in('upperarm_','upperarm0_')]].sum(1)>.5; t_=np.where(u_,np.clip(t1,0,1),1+np.clip(t2,0,1)); tau[m]=np.where(handw>.5,2.,t_)[m]
+    m=(seite==k)&(armw>.02); a_,b_,c_=(J0[B[q+sd]] for q in('upperarm_','lowerarm_','hand_')); t1=((X0-a_)@(b_-a_))/((b_-a_)@(b_-a_)); t2=((X0-b_)@(c_-b_))/((c_-b_)@(c_-b_)); u_=Ws[:,[i for i,q in enumerate(order) if q.endswith('_'+sd) and any(k_ in q for k_ in('lowerarm','hand','index','middle','ring','pinky','thumb'))]].sum(1)<.5; t_=np.where(u_,np.clip(t1,0,1),1+np.clip(t2,0,1)); tau[m]=np.where(handw>.5,2.,t_)[m]
 NT=33; tg=np.linspace(0,2,NT); st_=lambda a,b,x:(lambda t:t*t*(3-2*t))(np.clip((x-a)/(b-a),0,1)); fade=st_(.12,.75,tau)*st_(.3,.9,armw); kurv=[]
 for s in ST:
     D=d['D'+s]; q=[]
@@ -22,7 +22,7 @@ for s in ST:
 print('Armversatz an der Hand je Stufe',[np.round(np.array(k).reshape(2,NT,3)[0,-1],1).tolist() for k in kurv])
 def gelenkform(name):
     '''Verschiebungen aller Schlüsselhaltungen und Stufen als wenige Grundformen: fein (16 Bit) für die großen, 8 Bit für die kleinen'''
-    g=np.load(f'w/gelenk_{name}.npz'); C=g['C'].astype(float); KN=C.shape[1]; idx=np.nonzero(np.abs(C).max((0,1,3))>.05)[0]; C=C[:,:,idx]; F=np.concatenate([C[0],C[1]-C[0],C[2]-C[0],C[3]-C[0],C[4]-C[2]]).reshape(5*KN,-1); A=C.reshape(5*KN,-1)
+    g=np.load(f'w/weich_{name}.npz'); C=g['C'].astype(float); KN=C.shape[1]; idx=np.nonzero(np.abs(C).max((0,1,3))>.05)[0]; C=C[:,:,idx]; F=np.concatenate([C[0],C[1]-C[0],C[2]-C[0],C[3]-C[0],C[4]-C[2]]).reshape(5*KN,-1); A=C.reshape(5*KN,-1)
     w_,V=np.linalg.eigh(A@A.T); V=V[:,::-1]; e=[]
     for r in range(6,24):
         q=A-V[:,:r]@(V[:,:r].T@A); e=np.linalg.norm(q.reshape(5*KN,-1,3),axis=2)

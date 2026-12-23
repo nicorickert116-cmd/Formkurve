@@ -6,11 +6,11 @@ def rd(t,n):
 rd('<f4',hn*3); rd('<f4',hn*4); rd('u1',hn*11); rd('<u2',hn*3); hi=rd('<u2',ht*3).reshape(-1,3).astype(int); hm=rd('<f4',hn*3).reshape(-1,3); hc=rd('<i2',hn*3*K16).reshape(K16,hn,3); hd=rd('i1',hn*3*(K-K16)).reshape(-1,hn,3); koef=np.frombuffer(base64.b64decode(J['koef']),'<f4').reshape(-1,K)
 hose=lambda f:hm+np.tensordot(koef[f,:K16]/32767,hc,1)+np.tensordot(koef[f,K16:]/127,hd,1); ti=np.array(J['tiefe'])
 if __name__=='__main__':
-    g=np.load('w/gelenk_squat.npz')
+    g=np.load('w/weich_squat.npz')
     for was,ss in(('stand',(0,)),('squat',(1.,.66))):
         A=[];H=[];KA=[];KH=[]
         for s in ss:
-            k=int(np.abs(g['S']-s).argmin()); G,O=g['G'][k],g['O'][k]; Y=mit(G,O,X0,g['C'][0,k]); f=int(np.abs(ti-s).argmin()); hh=hose(f)-0.; te=[(Y,T2,vnorm(Y,T2)),(hh,hi,vnorm(hh,hi))]
+            k=int(np.abs(g['S']-s).argmin()); G,O=g['G'][k],g['O'][k]; Y=mit(G,O,X0,g['C'][0,k]); f=int(np.abs(ti-s).argmin()); hh=hose(f)+np.array([0,J['hub'][f],0]); te=[(Y,T2,vnorm(Y,T2)),(hh,hi,vnorm(hh,hi))]
             if s==ss[0] : print(was,'Hose y',hh[:,1].min().round(),hh[:,1].max().round(),'Becken',O[B['pelvis']].round())
             ka,kh=kante(te); KA.append(ka); KH.append(kh); r_=ao(te,range(2)); A.append(r_[0]); H.append(r_[1])
         A,H=np.mean(A,0),np.mean(H,0)
