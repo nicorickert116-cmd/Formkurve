@@ -1,5 +1,5 @@
 import subprocess,time,json; from playwright.sync_api import sync_playwright
-s=subprocess.Popen(['python3','-m','http.server','8804','--bind','127.0.0.1'],cwd='/home/claude/m3d/seite5',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); time.sleep(.7)
+s=subprocess.Popen(['python3','-m','http.server','8804','--bind','127.0.0.1'],cwd='/home/claude/m3d/seite6',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); time.sleep(.7)
 try:
     with sync_playwright() as p:
         b=p.chromium.launch(args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']); f=[]

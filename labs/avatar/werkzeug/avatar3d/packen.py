@@ -2,7 +2,7 @@
 Netzdaten werden aus Nachbarpunkten vorhergesagt, nur der Rest wird gespeichert (deflate, als Text). Genauigkeit: hundertstel Pixel"""
 import sys; sys.argv=['x']; import json,base64,zlib,os,shutil
 from netzpack import *; from mensch import *; import takt; from uebung import bank,zug,BANK,ZUG; import uebung as U
-ZIEL='seite5/'+(os.environ.get('VER','v12'))+'/'; os.makedirs(ZIEL,exist_ok=True)
+ZIEL=os.environ.get('SEITE','seite6')+'/'+(os.environ.get('VER','v13'))+'/'; os.makedirs(ZIEL,exist_ok=True)
 J=json.load(open('seite4/avatar.json')); D=json.load(open('seite4/stufen.json')); UE=json.load(open('seite4/uebung.json')); nu,nv,nt,hn,ht=(J[k] for k in('nu','nv','nt','hn','ht')); b64=lambda s:base64.b64decode(s); arr=lambda s,t:np.frombuffer(b64(s),t)
 class Leser:
     def __init__(s,b): s.b,s.o=b64(b),0
@@ -74,7 +74,7 @@ for name in('bench','pullup','stand','squat'):
     ka=arr(UE[name]['kante'],'u1').reshape(nu,8); P_(name+'.ka',(ka[:,[0,1,2,3,4,5,7]].astype(int)+1)//2,'n',typ='u1'); P_(name+'.hk',(arr(UE[name]['hkante'],'u1').reshape(hn,8)[:,:6].astype(int)+1)//2,'n','hose','u1')
     if name=='stand': P_('rein',ka[:,6:7],'n',typ='u1')
 for name in('squat','bench','pullup'):
-    g=UE[name]['gelenk']; ix=arr(g['idx'],'<u2').astype(int); m=len(ix); R=g['r']; n16=g['n16']; M=np.zeros((R,nu,3)); M[:n16,ix]=arr(g['f16'],'<i2').reshape(-1,m,3); M[n16:,ix]=arr(g['f8'],'i1').reshape(-1,m,3); k=arr(g['koef'],'<f4').reshape(-1,R).astype(float); k=modi(M,k,name+'.form','netz',.02); da=np.zeros(nu,int); da[ix]=1; P_(name+'.da',da[:,None],'n',typ='u1'); aus[name]['gelenk']=dict(s=g['s'],r=R,koef=np.round(k,7).ravel().tolist(),quat=g['quat'],p=[o_[3*BK:3*BK+3] for o_ in g['ort']])
+    g=UE[name]['gelenk']; ix=arr(g['idx'],'<u2').astype(int); m=len(ix); R=g['r']; n16=g['n16']; M=np.zeros((R,nu,3)); M[:n16,ix]=arr(g['f16'],'<i2').reshape(-1,m,3); M[n16:,ix]=arr(g['f8'],'i1').reshape(-1,m,3); k=arr(g['koef'],'<f4').reshape(-1,R).astype(float); k=modi(M,k,name+'.form','netz',.02); da=np.zeros(nu,int); da[ix]=1; P_(name+'.da',da[:,None],'n',typ='u1'); P_(name+'.beuge',np.round(np.load(f'w/beuge_{name}.npz')['b'].T*60).astype(int),'n',typ='u1'); aus[name]['gelenk']=dict(s=g['s'],r=R,koef=np.round(k,7).ravel().tolist(),quat=g['quat'],p=[o_[3*BK:3*BK+3] for o_ in g['ort']])
 aus['squat']['gelenk']['arm']=1; arm_=np.clip(sum(Ws[:,i] for i in ARMK),0,1); P_('oben',((arm_>.02)|(X0[:,1]>340)).astype(int)[:,None],'n',typ='u1')
 P_('armt',arr(UE['armt'],'u1')[:,None],'n',typ='u1'); P_('armf',arr(UE['armf'],'u1')[:,None],'n',typ='u1')
 # ---------- Ausschnitt je Blickwinkel: so weit reicht die Figur samt Gerät über die ganze Bewegung ----------

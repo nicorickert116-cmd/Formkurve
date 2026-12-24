@@ -13,6 +13,9 @@ def ao(teile,ziel,weit=130.):
             tri,ray,loc=R.intersects_id(Q,t*l[0]+b*l[1]+N*l[2],multiple_hits=False,return_locations=True); h=np.ones(len(P)); h[ray]=np.clip(np.linalg.norm(loc-Q[ray],axis=1)/weit,0,1); v+=h
         aus.append(v/nr)
     return aus
+def mulden(Y,name,k):
+    """Kleine Schatten in Vertiefungen am gebeugten Gelenk (0..1 Abzug), Kuppen leicht heller"""
+    N=vnorm(Y,T2); c=((gl(Y,5)-Y)*N).sum(1)*.9+((gl(Y,22)-Y)*N).sum(1)*.35; oben=(X0[:,1]>J0[B['pelvis']][1]).astype(float); return gl(np.clip(c*.30,-.10,.42)*oben+np.clip(c*.17,-.08,.20)*(1-oben),1)*np.load(f'w/beuge_{name}.npz')['b'][k]
 def kante(teile):
     """Freie Sicht zum Kantenlicht: 6 waagerechte Himmelsrichtungen, je 9 Strahlen; (offen, Zahl) je Punkt und Richtung"""
     V=[];T=[];k=0
@@ -34,7 +37,7 @@ if __name__=='__main__':
         for s,c in zip((0,.5,1),KO):
             G,O,P_,_=fu(s); Y=mit(G,O,X0,c); Y=Y-0*Y; hh=(h-J0[k])@G[k].T+O[k]; te=[(Y,T2,vnorm(Y,T2)),(hh,Th,vnorm(hh,Th))]
             if was=='bank': b=bank_(*ZB); te.append((b[0],b[3],b[1]))
-            ka,kh=kante(te); KA.append(ka); KH.append(kh); r_=ao(te,range(len(te))); A.append(r_[0]); H.append(r_[1]); Ge.append(r_[2] if was=='bank' else 0)
+            ka,kh=kante(te); KA.append(ka); KH.append(kh); r_=ao(te,range(len(te))); A.append(r_[0]*(1-mulden(Y,dict(bank='bench',zug='pullup')[was],int(np.abs(ge_['S']-s).argmin())))); H.append(r_[1]); Ge.append(r_[2] if was=='bank' else 0)
         A,H=np.mean(A,0),np.mean(H,0); 
         for _ in range(2): A=.5*A+.5*(Wl@A)
         KA=fuellen(KA,lambda v:gl(v,14)); KH=fuellen(KH); np.savez(f'w/ao_u_{was}.npz',a=A,h=H,g=np.mean(Ge,0),ka=KA.astype(np.float32),kh=KH.astype(np.float32)); print(was,A.mean().round(3),H.mean().round(3),flush=True)

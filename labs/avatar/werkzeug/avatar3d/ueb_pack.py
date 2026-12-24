@@ -24,7 +24,7 @@ def gelenkform(name):
     '''Verschiebungen aller Schlüsselhaltungen und Stufen als wenige Grundformen: fein (16 Bit) für die großen, 8 Bit für die kleinen'''
     g=np.load(f'w/weich_{name}.npz'); C=g['C'].astype(float); KN=C.shape[1]; idx=np.nonzero(np.abs(C).max((0,1,3))>.05)[0]; C=C[:,:,idx]; F=np.concatenate([C[0],C[1]-C[0],C[2]-C[0],C[3]-C[0],C[4]-C[2]]).reshape(5*KN,-1); A=C.reshape(5*KN,-1)
     w_,V=np.linalg.eigh(A@A.T); V=V[:,::-1]; e=[]
-    for r in range(6,24):
+    for r in range(6,30):
         q=A-V[:,:r]@(V[:,:r].T@A); e=np.linalg.norm(q.reshape(5*KN,-1,3),axis=2)
         if np.percentile(e,99.9)<.45 and e.max()<1.3: break
     Bs=V[:,:r].T@A; Bs/=np.linalg.norm(Bs,axis=1,keepdims=True); ko=F@Bs.T; mx=np.abs(Bs).max(1); hub=mx*np.abs(ko).max(0); n16=int((hub>1.6).sum()); o=np.argsort(-hub); Bs,ko,mx=Bs[o],ko[:,o],mx[o]

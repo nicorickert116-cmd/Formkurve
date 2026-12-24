@@ -12,7 +12,7 @@ if __name__=='__main__':
         for s in ss:
             k=int(np.abs(g['S']-s).argmin()); G,O=g['G'][k],g['O'][k]; Y=mit(G,O,X0,g['C'][0,k]); f=int(np.abs(ti-s).argmin()); hh=anlegen(hose(f),f,G,O); te=[(Y,T2,vnorm(Y,T2)),(hh,hi,vnorm(hh,hi))]
             if s==ss[0] : print(was,'Hose y',hh[:,1].min().round(),hh[:,1].max().round(),'Becken',O[B['pelvis']].round())
-            ka,kh=kante(te); KA.append(ka); KH.append(kh); r_=ao(te,range(2)); A.append(r_[0]); H.append(r_[1])
+            ka,kh=kante(te); KA.append(ka); KH.append(kh); r_=ao(te,range(2)); A.append(r_[0]*(1-(mulden(Y,'squat',k) if was=='squat' else 0))); H.append(r_[1])
         A,H=np.mean(A,0),np.mean(H,0)
         for _ in range(2): A=.5*A+.5*(Wl@A)
         KA=fuellen(KA,lambda v:gl(v,14)); KH=fuellen(KH); np.savez(f'w/ao_u_{was}.npz',a=A,h=H,ka=KA.astype(np.float32),kh=KH.astype(np.float32)); print(was,A.mean().round(3),flush=True)
