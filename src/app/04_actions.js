@@ -93,6 +93,98 @@ function setExUni(e, v) {
 }
 function removeSet(ei) { const e = S.active.ex[ei]; if (e.sets.length > 1) { const p = e.sets.pop(); const l = e.sets[e.sets.length - 1]; if (p.f && e.amrap && !l.done) l.f = true; touch(); } }
 function removeExercise(ei) { S.active.ex.splice(ei, 1); touch(); }
+/* ---------- Geräte ---------- */
+/* Übung im Plan, zu der eine heute getauschte Übung gehört */
+const planIdOf = e => e.swapOf || e.id;
+/* Sätze an einseitige bzw. beidseitige Ausführung anpassen */
+function sidesFor(sets, uni) { sets.forEach(s => { if (!s.done) return; if (uni) { if (s.rl == null) s.rl = s.r; if (s.rr == null) s.rr = s.r; } else if (s.rl != null || s.rr != null) { s.r = Math.min(s.rl != null ? s.rl : s.r, s.rr != null ? s.rr : s.r); s.rl = null; s.rr = null; } }); }
+/* heute an einem anderen Gerät: erledigte Sätze bleiben, offene bekommen das letzte Gewicht vom neuen Gerät */
+function swapDevice(ei, id) {
+  const a = S.active, e = a && a.ex[ei]; if (!e || e.id === id || !libEx(id)) return;
+  if (a.ex.some(x => x.id === id)) { toast(libEx(id).name + ' ist schon in dieser Einheit'); return; }
+  const cfg = toDevice({ ...e, start: null, sets: e.sets.length }, id), done = e.sets.filter(s => s.done), lastDone = done[done.length - 1];
+  if (a.editing) { const n = { ...e, ...cfg, sets: e.sets }; delete n.start; n.sets.forEach(s => { s.pr = false; }); sidesFor(n.sets, n.uni); a.ex[ei] = n; touch(); return; }
+  const n = buildExercise(cfg, a.id), t = tpl(a.tpl), from = planIdOf(e);
+  n.sets = n.sets.map((s, i) => (e.sets[i].done ? { ...e.sets[i], pr: false } : lastDone ? { ...s, w: lastDone.w } : s));
+  sidesFor(n.sets, n.uni);
+  if (from !== id && t && (t.exercises || []).some(c => c.id === from)) n.swapOf = from;
+  a.ex[ei] = n;
+  if (n.swapOf) toast('Heute ' + n.name + '. Im Plan bleibt ' + (devLabel(from) || 'alles gleich') + '.');
+  touch();
+}
+/* letzter Satz mit dem höchsten Gewicht an diesem Gerät, für die Geräte-Auswahl */
+function lastBest(id, until, src) {
+  for (const s of sortedSessions(src)) {
+    if (s.kind !== 'kraft' || (until && s.date > until) || (S.active && s.id === S.active.id)) continue;
+    const e = (s.ex || []).find(x => x.id === id); if (!e || !e.sets || !e.sets.length) continue;
+    const set = e.sets.reduce((m, x) => (!m || (x.w || 0) > (m.w || 0) ? x : m), null);
+    return { date: s.date, set, e };
+  }
+  return null;
+}
+/* Einträge einer Einheit auf andere Geräte umschreiben (map: alte ID → neue ID). Gewichte und Wiederholungen bleiben unverändert. */
+function moveEntries(ex, map) {
+  const out = [];
+  for (const e of ex || []) {
+    const a = map[e.id] && libEx(e.id), b = a && libEx(map[e.id]);
+    if (!b) { const same = out.find(x => x.id === e.id); if (same) same.sets = same.sets.concat(e.sets || []); else out.push(e); continue; }
+    const n = { ...e, id: b.id, name: !e.name || e.name === a.name ? b.name : e.name, bar: b.bar, bw: b.bw }, same = out.find(x => x.id === b.id);
+    if (same) out[out.indexOf(same)] = { ...same, sets: (same.sets || []).concat(n.sets || []) }; else out.push(n);
+  }
+  return out;
+}
+/* Verlauf zieht nur um, wenn das Gewicht an beiden Geräten gleich gemeint ist (nicht: Zusatzgewicht ↔ Gesamtgewicht) */
+const canMove = (from, to) => { const a = libEx(from), b = libEx(to); return !!a && !!b && a.bw === b.bw; };
+function movedSessions(map, until) {
+  const ids = Object.keys(map).filter(id => canMove(id, map[id]));
+  return ids.length ? Object.values(S.sessions).filter(s => s && s.kind === 'kraft' && (!until || s.date <= until) && (s.ex || []).some(e => ids.includes(e.id))) : [];
+}
+/* Geräte einer Einheit ändern; mit until zieht auch der Verlauf bis zu diesem Tag um. Alter Stand bleibt für „Rückgängig“ gespeichert. */
+function applyDevices(tplId, map, until) {
+  const t = tpl(tplId); if (!t) return 0;
+  const undo = { at: Date.now(), tpl: tplId, map: { ...map }, ex: {}, cfg: {} }, hist = {};
+  if (until) {
+    Object.keys(map).forEach(id => { if (canMove(id, map[id])) hist[id] = map[id]; });
+    const list = movedSessions(map, until).map(s => { undo.ex[s.id] = s.ex; return { ...s, ex: moveEntries(s.ex, hist) }; });
+    if (list.length) { const ns = { ...S.sessions }; list.forEach(s => { ns[s.id] = s; }); S.sessions = ns; Store.putSessions(list); }
+  }
+  undo.hist = hist;
+  t.exercises = t.exercises.filter(c => !map[c.id] || !t.exercises.some(x => x.id === map[c.id])).map(c => { if (!map[c.id]) return c; undo.cfg[c.id] = clone(c); return toDevice(c, map[c.id]); });
+  /* laufendes Training dieser Einheit: gehört es noch zur Korrektur, wechselt das Gerät mit, sonst bleibt heute alles, wie es ist */
+  const a = S.active;
+  if (a && a.kind === 'kraft' && !a.editing && a.tpl === tplId) {
+    undo.act = { id: a.id, ex: clone(a.ex) };
+    a.ex = a.ex.map(e => {
+      const from = planIdOf(e), to = map[from]; if (!to) return e;
+      if (e.id === to) { const n = { ...e }; delete n.swapOf; return n; }
+      const follow = e.id === from && !a.ex.some(x => x.id === to) && (until ? a.date <= until : !e.sets.some(s => s.done));
+      if (!follow) return { ...e, swapOf: to };
+      const n = { ...e, ...toDevice(e, to) }; sidesFor(n.sets, n.uni); return n;
+    });
+  }
+  S.meta.devUndo = undo; saveMeta(); refreshActive(); saveSettings();
+  return Object.keys(undo.ex).length;
+}
+function undoDevices() {
+  const u = S.meta.devUndo; if (!u) return;
+  const list = [];
+  for (const id of Object.keys(u.ex)) { const s = S.sessions[id]; if (s && JSON.stringify(s.ex) === JSON.stringify(moveEntries(u.ex[id], u.hist))) list.push({ ...s, ex: u.ex[id] }); }   // seitdem bearbeitete Einheiten nicht überschreiben
+  if (list.length) { const ns = { ...S.sessions }; list.forEach(s => { ns[s.id] = s; }); S.sessions = ns; Store.putSessions(list); }
+  const t = tpl(u.tpl); if (t && t.exercises) t.exercises = t.exercises.map(c => { const from = Object.keys(u.cfg).find(k => u.map[k] === c.id); return from && !t.exercises.some(x => x.id === from) ? u.cfg[from] : c; });
+  const a = S.active;
+  if (a && u.act && a.id === u.act.id) a.ex = a.ex.map(e => { const o = u.act.ex.find(x => x.id === e.id || u.map[x.id] === e.id); if (!o) return e; sidesFor(e.sets, o.uni); return { ...o, sets: e.sets }; });
+  delete S.meta.devUndo; saveMeta(); refreshActive(); saveSettings();
+}
+/* laufendes Training: Vergleichswerte und Vorschläge neu berechnen, eingetragene Sätze bleiben */
+function refreshActive() {
+  const a = S.active; if (!a || a.kind !== 'kraft' || a.editing) return;
+  a.ex.forEach(e => {
+    const n = buildExercise({ ...e, start: e.startW, sets: e.sets.length }, a.id), started = e.sets.some(s => s.done);
+    e.prev = n.prev; e.sug = n.sug;
+    e.sets.forEach((s, i) => { if (s.done) return; s.tr = n.sets[i].tr; if (!started) s.w = n.sets[i].w; });
+  });
+  saveActive();
+}
 /* Übung ist schon im Training: Auswahl schließen und hinscrollen */
 function showExercise(id) {
   S.sheet = null; commit();
@@ -169,12 +261,12 @@ function planDiff(a) {
   const plan = t.exercises, ids = plan.map(c => c.id), items = [];
   const cfgOf = e => ({ ...(exFromLib(e.id) || exd(e.id, e.name, 3, e.lo, e.hi, e.inc, e.rest, { bar: e.bar, bw: e.bw, group: e.group, typ: e.typ, uni: e.uni, sec: isSec(e) })),
     name: e.name, sets: e.sets.length, lo: e.lo, hi: e.hi, inc: e.inc, rest: e.rest, restManual: !!e.restManual, bar: !!e.bar, bw: !!e.bw, uni: !!e.uni, ...(e.amrap ? { amrap: true } : {}), start: e.startW != null ? e.startW : null });
-  a.ex.forEach(e => { if (!ids.includes(e.id) && e.sets.some(s => s.done)) items.push({ k: 'add', id: e.id, on: true, text: e.name, sub: 'neu dazu · ' + e.sets.length + ' Sätze', cfg: cfgOf(e) }); });
-  plan.forEach(c => { if (!a.ex.some(e => e.id === c.id)) items.push({ k: 'rm', id: c.id, on: false, text: c.name, sub: 'heute weggelassen · aus dem Plan nehmen' }); });
+  a.ex.forEach(e => { if (!ids.includes(planIdOf(e)) && e.sets.some(s => s.done)) items.push({ k: 'add', id: e.id, on: true, text: e.name, sub: 'neu dazu · ' + e.sets.length + ' Sätze', cfg: cfgOf(e) }); });
+  plan.forEach(c => { if (!a.ex.some(e => planIdOf(e) === c.id)) items.push({ k: 'rm', id: c.id, on: false, text: c.name, sub: 'heute weggelassen · aus dem Plan nehmen' }); });
   a.ex.forEach(e => { const c = plan.find(x => x.id === e.id); if (c && e.sets.length !== c.sets) items.push({ k: 'sets', id: e.id, n: e.sets.length, on: true, text: e.name, sub: e.sets.length + ' statt ' + c.sets + ' Sätze' }); });
-  const common = a.ex.map(e => e.id).filter(id => ids.includes(id));
+  const common = a.ex.map(planIdOf).filter(id => ids.includes(id));
   if (common.join() !== ids.filter(id => common.includes(id)).join()) items.push({ k: 'order', on: true, text: 'Reihenfolge', sub: 'so wie heute' });
-  return items.length ? { tpl: t.id, name: t.name, order: a.ex.map(e => e.id), items } : null;
+  return items.length ? { tpl: t.id, name: t.name, order: a.ex.map(planIdOf), items } : null;
 }
 function applyPlanDiff(p, on) {
   const t = tpl(p.tpl); if (!t) return 0;

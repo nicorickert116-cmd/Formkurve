@@ -97,6 +97,7 @@ function SheetHost() {
       onPick=${c => { if (t) { t.exercises.push(c); saveSettings(); } back(c.id); }} onClose=${() => back(null)} />`;
   }
   if (sh.type === 'tpl') return html`<${TplSheet} id=${sh.id} openId=${sh.open} onClose=${close} />`;
+  if (sh.type === 'dev') return html`<${DeviceSheet} id=${sh.id} onClose=${sh.back ? () => { S.sheet = { type: 'tpl', id: sh.id }; commit(); } : close} />`;
   if (sh.type === 'install') return html`<${InstallSheet} onClose=${close} />`;
   if (sh.type === 'logPick') return html`<${LogPickSheet} sh=${sh} onClose=${close} />`;
   if (sh.type === 'order') return html`<${OrderSheet} onClose=${close} />`;
@@ -249,10 +250,10 @@ function OrderSheet({ onClose }) {
   const [, force] = useState(0);
   if (!a || a.kind !== 'kraft') return null;
   const planIds = t && t.exercises ? t.exercises.map(x => x.id) : [];
-  const sess = a.ex.map(e => e.id).filter(id => planIds.includes(id));
+  const sess = a.ex.map(planIdOf).filter(id => planIds.includes(id));
   const differs = sess.join() !== planIds.filter(id => sess.includes(id)).join();
   const savePlan = () => {
-    const pos = id => { const i = a.ex.findIndex(e => e.id === id); return i < 0 ? 1000 + planIds.indexOf(id) : i; };
+    const pos = id => { const i = a.ex.findIndex(e => planIdOf(e) === id); return i < 0 ? 1000 + planIds.indexOf(id) : i; };
     t.exercises.sort((x, y) => pos(x.id) - pos(y.id)); saveSettings(); onClose(); toast('Neue Reihenfolge im Plan gespeichert');
   };
   return html`<${Sheet} onClose=${onClose} label="Reihenfolge">

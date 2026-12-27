@@ -249,7 +249,7 @@ function Plan() {
         <p class="tiny faint" style="margin:0">„Plan neu einrichten“ behält deine Trainings im Verlauf.</p>
       </div></details>
     </section>
-    <p class="tiny faint" style="text-align:center;margin:6px 0 0">Formkurve 1.10.0</p>
+    <p class="tiny faint" style="text-align:center;margin:6px 0 0">Formkurve 1.11.0</p>
   </div>`;
 }
 /* ---------- fertige Einheiten ---------- */
@@ -290,6 +290,41 @@ function ReadySheet({ onClose }) {
     <button class="btn primary block" onClick=${onClose}>Fertig</button>
   </${Sheet}>`;
 }
+/* Geräte je Übung einer Einheit: falsch zugeordneten Verlauf umbuchen oder ab jetzt das Gerät wechseln */
+function DeviceSheet({ id, onClose }) {
+  const t = tpl(id), today = dkey(new Date());
+  const [sel, setSel] = useState({}), [mode, setMode] = useState('alt'), [until, setUntil] = useState(today), [done, setDone] = useState(null);
+  if (!t || t.kind !== 'kraft') return null;
+  const rows = t.exercises.filter(e => devicesOf(e.id)), other = t.exercises.filter(e => !devicesOf(e.id));
+  const map = {}; rows.forEach(e => { if (sel[e.id] && sel[e.id] !== e.id) map[e.id] = sel[e.id]; });
+  const n = Object.keys(map).length, old = mode === 'alt', hits = old ? movedSessions(map, until).length : 0, u = S.meta.devUndo;
+  const FREE = ['Langhantel', 'Kurzhantel', 'SZ-Stange'];
+  const toM = rows.filter(e => { const x = libEx(e.id); return FREE.includes(x.eq) && devicesOf(e.id).some(v => v.label === 'Maschine'); });
+  const allM = toM.length > 0 && toM.every(e => devLabel(sel[e.id]) === 'Maschine');
+  const undoBtn = u && u.tpl === id && html`<button class="btn sm ghost" onClick=${() => { undoDevices(); setDone(null); setSel({}); toast('Rückgängig gemacht'); }}>Rückgängig</button>`;
+  if (done) return html`<${Sheet} onClose=${onClose} label="Geräte">
+    <h2 class="h2">Geräte in ${t.name}</h2>
+    <div class=${'bo t-' + t.color} role="status"><span class="okdot">${I.check}</span><span class="grow"><b class="small">${done.n === 1 ? '1 Übung umgestellt' : done.n + ' Übungen umgestellt'}</b><span class="tiny muted bo-why">${done.hits ? (done.hits === 1 ? '1 Training' : done.hits + ' Trainings') + ' mit umgebucht.' : 'Der Verlauf ist unverändert.'}</span></span>${undoBtn}</div>
+    <div class="list">${rows.map(e => { const l = lastBest(e.id); return html`<div class="li" style="cursor:default" key=${e.id}><span class="grow"><b>${e.name}</b><div class="tiny faint">${devLabel(e.id)}</div></span><span class="r data">${l ? fmtSet(l.e.bw, l.set, false, isSec(l.e)) : '–'}</span></div>`; })}</div>
+    <button class="btn primary block" onClick=${onClose}>Fertig</button>
+  </${Sheet}>`;
+  return html`<${Sheet} onClose=${onClose} label="Geräte">
+    <h2 class="h2">Geräte in ${t.name}</h2>
+    <div class="seg" role="group" aria-label="Was möchtest du ändern?">${[['alt', 'Verlauf korrigieren'], ['neu', 'Ab jetzt wechseln']].map(([k, l]) => html`<button class=${mode === k ? 'on' : ''} aria-pressed=${mode === k ? 'true' : 'false'} onClick=${() => setMode(k)}>${l}</button>`)}</div>
+    <p class="small muted" style="margin:0">${old ? 'Stell ein, an welchem Gerät du trainiert hast. Deine bisherigen Gewichte ziehen mit um.' : 'Der Plan wechselt das Gerät. Dein bisheriger Verlauf bleibt beim alten Gerät.'}</p>
+    ${toM.length > 1 && html`<button class="btn sm" style="align-self:flex-start" disabled=${allM} onClick=${() => { const s = { ...sel }; toM.forEach(e => { s[e.id] = devicesOf(e.id).find(v => v.label === 'Maschine').id; }); setSel(s); }}>Alle auf Maschine</button>`}
+    <div class="stack" style="gap:0">${rows.map(e => { const l = lastBest(e.id, old ? until : null); return html`<div class="dev-row" key=${e.id}>
+      <div class="row between" style="gap:10px;align-items:baseline"><b>${e.name}</b><span class="tiny faint data" style="white-space:nowrap">${l ? fmtSet(l.e.bw, l.set, false, isSec(l.e)) + ' · ' + dateShort(l.date).slice(4) : 'noch kein Training'}</span></div>
+      <div class="chips">${devicesOf(e.id).map(v => { const on = (sel[e.id] || e.id) === v.id; return html`<button class=${'chip c t-' + t.color + (on ? ' on' : '')} aria-pressed=${on ? 'true' : 'false'} onClick=${() => setSel({ ...sel, [e.id]: v.id })}>${v.label}</button>`; })}</div>
+      ${old && map[e.id] && !canMove(e.id, map[e.id]) && html`<p class="tiny faint" style="margin:0">Hier wechselt nur der Plan, weil das Körpergewicht anders zählt.</p>`}
+    </div>`; })}</div>
+    ${other.length ? html`<p class="tiny faint" style="margin:0">Ohne Auswahl: ${other.map(e => e.name).join(', ')}</p>` : null}
+    ${old && html`<div class="card flat stack" style="gap:8px"><label class="field"><span>Trainings umbuchen bis einschließlich</span><input id="dev-until" type="date" class="inp" value=${until} max=${today} onChange=${e => e.target.value && setUntil(e.target.value)} /></label>
+      <p class="tiny faint" style="margin:0">Hast du zuletzt an einem anderen Gerät trainiert, z. B. im Urlaub? Dann nimm den letzten Tag davor.</p></div>`}
+    ${undoBtn && !n ? html`<div class="row between"><span class="small muted">Letzte Umstellung ${whenAgo(u.at)}</span>${undoBtn}</div>` : null}
+    <button class="btn primary block" disabled=${!n} onClick=${() => { if (S.active && S.active.editing) { toast('Erst die Bearbeitung beenden'); return; } const h = applyDevices(id, map, old ? until : null); setSel({}); setDone({ n, hits: h }); }}>${!n ? 'Gerät antippen zum Ändern' : old ? (n === 1 ? '1 Übung' : n + ' Übungen') + ' umstellen, ' + (hits === 1 ? '1 Training' : hits + ' Trainings') + ' umbuchen' : (n === 1 ? '1 Übung' : n + ' Übungen') + ' umstellen'}</button>
+  </${Sheet}>`;
+}
 function TplSheet({ id, openId, onClose }) {
   const st = S.settings, t = tpl(id); const [openEx, setOpenEx] = useState(openId || null);
   if (!t) return null;
@@ -301,6 +336,7 @@ function TplSheet({ id, openId, onClose }) {
     ${t.kind === 'kraft' && html`<div class="stack" style="gap:0">
       <div class="eyebrow" style="margin-bottom:4px">Übungen</div>
       ${!t.exercises.length && html`<p class="small muted" style="margin:6px 0">Noch keine Übungen. Füge welche aus der Bibliothek hinzu.</p>`}
+      ${t.exercises.some(e => devicesOf(e.id)) && html`<button class="dev-open" onClick=${() => { S.sheet = { type: 'dev', id: t.id, back: true }; commit(); }}><span class="grow"><b class="small">Geräte</b><span class="tiny faint" style="display:block;margin-top:2px">Maschine, Kurzhantel oder Kabel je Übung</span></span><span class="btn sm" aria-hidden="true">Ändern</span></button>`}
       <${BestOrder} list=${t.exercises} color=${t.color} save=${ch} key=${'bo' + t.id} />
       ${t.exercises.length > 1 && html`<p class="tiny faint" style="margin:0 0 4px">Reihenfolge ändern: Griff <span class="inl">${I.grip}</span> halten und ziehen.</p>`}
       <${ReorderList} items=${t.exercises} keyOf=${e => e.id} onMove=${(f, to) => { moveIn(t.exercises, f, to); ch(); }} render=${(e, i, grip) => html`<div class="edit-ex">

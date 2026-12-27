@@ -15,7 +15,7 @@ const EQ_SYN = { Langhantel: 'langhanteln lh barbell stange', Kurzhantel: 'kurzh
 /* weitere Namen einer Übung, nur für die Suche */
 const ALIAS = {
   bankdruecken: 'flachbank bench press', bank_multi: 'smith machine', schraeg_multi: 'smith machine', schraegbank_lh: 'incline bench press', bank_kh: 'flachbank bench press', schraeg_kh: 'incline press', boden_kh: 'floor press bodenpresse', fliegende: 'flys butterfly', fliegende_schraeg: 'flys incline', ueberzuege_kh: 'pullover rücken lat',
-  cable_cross: 'kabelzug fliegende flys', cable_unten: 'kabelzug fliegende flys', butterfly: 'pec deck fliegende flys', brustpresse: 'chest press', schraeg_presse: 'chest press incline', liegestuetz: 'push ups pushups', liegestuetz_knie: 'push ups pushups knieliegestütze', liegestuetz_hand: 'push ups pushups incline', liegestuetz_fuss: 'push ups pushups decline', liegestuetz_klatsch: 'push ups pushups explosiv', dips: 'trizeps barren',
+  cable_cross: 'kabelzug fliegende flys', cable_unten: 'kabelzug fliegende flys', butterfly: 'pec deck fliegende flys', brustpresse: 'chest press', schraeg_presse: 'chest press incline', negativ_presse: 'chest press decline', liegestuetz: 'push ups pushups', liegestuetz_knie: 'push ups pushups knieliegestütze', liegestuetz_hand: 'push ups pushups incline', liegestuetz_fuss: 'push ups pushups decline', liegestuetz_klatsch: 'push ups pushups explosiv', dips: 'trizeps barren',
   klimmzuege: 'pull ups pullups obergriff', chinups: 'chin ups chinups bizeps', klimm_neutral: 'pull ups hammergriff parallelgriff', klimm_weit: 'pull ups breit', klimm_band: 'pull ups unterstützt assisted', klimm_negativ: 'pull ups exzentrisch', rudern_hang: 'inverted row australian pull ups', latziehen: 'latzug lat pulldown', latziehen_eng: 'latzug lat pulldown', latziehen_unter: 'latzug lat pulldown', latziehen_ein: 'latzug lat pulldown',
   lh_rudern: 'barbell row vorgebeugt', kh_rudern: 'dumbbell row', kh_rudern_beide: 'dumbbell row beidarmig', kh_rudern_bank: 'chest supported row brustgestützt', kabelrudern: 'seated row', rudern_maschine: 'row brustgestützt', kreuzheben: 'deadlift', kreuzheben_kh: 'deadlift', kreuzheben_trap: 'deadlift hex bar', hyperextensions: 'rückenstrecker', ruecken_maschine: 'hyperextensions back extension', shrugs: 'schulterheben nacken trapez', shrugs_lh: 'schulterheben nacken trapez',
   ohp: 'overhead press military press', ohp_sitzend: 'overhead press military press', kh_schulter: 'shoulder press sitzend', kh_schulter_steh: 'shoulder press overhead', kh_schulter_ein: 'shoulder press', schulter_multi: 'smith machine', pike: 'push ups', handstand_push: 'push ups', seitheben: 'lateral raise seitenheben', seitheben_sitz: 'lateral raise seitenheben', seitheben_ein: 'lateral raise seitenheben', seitheben_kabel: 'lateral raise seitenheben', seitheben_maschine: 'lateral raise seitenheben',
@@ -38,6 +38,7 @@ const LIB_RAW = [
   ['schraeg_multi', 'Schrägbankdrücken Multipresse', 'Brust', 'Maschine', 3, 8, 12, 2.5, 120],
   ['bank_kh', 'Bankdrücken Kurzhantel', 'Brust', 'Kurzhantel', 3, 8, 12, 2, 120],
   ['schraeg_kh', 'Schrägbankdrücken Kurzhantel', 'Brust', 'Kurzhantel', 3, 8, 12, 2, 120],
+  ['negativ_presse', 'Negativbrustpresse', 'Brust', 'Maschine', 3, 8, 12, 5, 120],
   ['negativ_kh', 'Negativbankdrücken Kurzhantel', 'Brust', 'Kurzhantel', 3, 8, 12, 2, 120],
   ['boden_kh', 'Bodendrücken Kurzhantel', 'Brust', 'Kurzhantel', 3, 8, 12, 2, 120],
   ['squeeze_press', 'Squeeze Press', 'Brust', 'Kurzhantel', 3, 10, 15, 2, 120],
@@ -276,7 +277,7 @@ const LIB_RAW = [
   ['seilspringen', 'Seilspringen', 'Ganzkörper', 'Körpergewicht', 3, 60, 120, 2.5, 90, 'ks']
 ];
 // Grundübungen: mehrgelenkig, viel Muskelmasse, brauchen längere Pausen
-const COMPOUND = new Set(["bankdruecken", "schraegbank_lh", "negativbank", "bank_kh", "schraeg_kh", "brustpresse", "liegestuetz", "dips", "klimmzuege", "chinups", "rudern_hang", "latziehen", "latziehen_eng", "lh_rudern", "kh_rudern", "kabelrudern", "tbar", "kreuzheben", "ohp", "kh_schulter", "schulter_maschine", "arnold", "landmine", "enges_bank", "bankdips", "kniebeuge", "frontkniebeuge", "beinpresse", "hackenschmidt", "goblet", "ausfallschritte", "bulgarian", "stepups", "rumaenisch", "rumaenisch_kh", "sumo", "hip_thrust", "kb_swing", "power_clean", "thruster", "kb_clean_press", "bank_multi", "schraeg_multi", "negativ_kh", "boden_kh", "squeeze_press", "schraeg_presse", "liegestuetz_knie", "liegestuetz_hand", "liegestuetz_fuss", "liegestuetz_klatsch", "klimm_neutral", "klimm_weit", "klimm_band", "klimm_negativ", "muscle_up", "latziehen_unter", "latziehen_ein", "pendlay", "kh_rudern_beide", "kh_rudern_bank", "renegade", "kabelrudern_weit", "kabelrudern_ein", "rudern_maschine", "kreuzheben_kh", "kreuzheben_trap", "rack_pulls", "ohp_sitzend", "push_press", "kh_schulter_steh", "kh_schulter_ein", "kb_schulter", "schulter_multi", "pike", "handstand_push", "enges_bank_kh", "dip_maschine", "liegestuetz_eng", "box_squat", "kniebeuge_multi", "kniebeuge_kh", "kniebeuge_bw", "beinpresse_ein", "pendulum", "sumo_squat", "ausfall_rueck", "ausfall_gehend", "ausfall_seit", "ausfall_lh", "ausfall_bw", "split_squat", "pistol", "jump_squat", "box_jumps", "rumaenisch_ein", "kreuzheben_gestreckt", "good_mornings", "sumo_kh", "hip_thrust_kh", "hip_thrust_maschine", "pull_through", "kh_swing", "hang_clean", "clean_jerk", "reissen", "kh_reissen", "thruster_kh", "kh_clean_press", "kb_snatch", "turkish", "burpees", "bear_crawl"]);
+const COMPOUND = new Set(["bankdruecken", "schraegbank_lh", "negativbank", "bank_kh", "schraeg_kh", "brustpresse", "liegestuetz", "dips", "klimmzuege", "chinups", "rudern_hang", "latziehen", "latziehen_eng", "lh_rudern", "kh_rudern", "kabelrudern", "tbar", "kreuzheben", "ohp", "kh_schulter", "schulter_maschine", "arnold", "landmine", "enges_bank", "bankdips", "kniebeuge", "frontkniebeuge", "beinpresse", "hackenschmidt", "goblet", "ausfallschritte", "bulgarian", "stepups", "rumaenisch", "rumaenisch_kh", "sumo", "hip_thrust", "kb_swing", "power_clean", "thruster", "kb_clean_press", "bank_multi", "schraeg_multi", "negativ_kh", "boden_kh", "squeeze_press", "schraeg_presse", "negativ_presse", "liegestuetz_knie", "liegestuetz_hand", "liegestuetz_fuss", "liegestuetz_klatsch", "klimm_neutral", "klimm_weit", "klimm_band", "klimm_negativ", "muscle_up", "latziehen_unter", "latziehen_ein", "pendlay", "kh_rudern_beide", "kh_rudern_bank", "renegade", "kabelrudern_weit", "kabelrudern_ein", "rudern_maschine", "kreuzheben_kh", "kreuzheben_trap", "rack_pulls", "ohp_sitzend", "push_press", "kh_schulter_steh", "kh_schulter_ein", "kb_schulter", "schulter_multi", "pike", "handstand_push", "enges_bank_kh", "dip_maschine", "liegestuetz_eng", "box_squat", "kniebeuge_multi", "kniebeuge_kh", "kniebeuge_bw", "beinpresse_ein", "pendulum", "sumo_squat", "ausfall_rueck", "ausfall_gehend", "ausfall_seit", "ausfall_lh", "ausfall_bw", "split_squat", "pistol", "jump_squat", "box_jumps", "rumaenisch_ein", "kreuzheben_gestreckt", "good_mornings", "sumo_kh", "hip_thrust_kh", "hip_thrust_maschine", "pull_through", "kh_swing", "hang_clean", "clean_jerk", "reissen", "kh_reissen", "thruster_kh", "kh_clean_press", "kb_snatch", "turkish", "burpees", "bear_crawl"]);
 // einarmig / einseitig: Wiederholungen je Satz für links und rechts getrennt
 const UNILATERAL = new Set(["kh_rudern", "konzentration", "bulgarian", "stepups", "seitstuetz", "holzhacker", "latziehen_ein", "renegade", "kabelrudern_ein", "kh_schulter_ein", "kb_schulter", "seitheben_ein", "aussenrot_kh", "aussenrot_kabel", "hammer_quer", "kabelcurls_ein", "bayesian", "scott_kh", "pushdown_ein", "ueberkopf_kh_ein", "kickbacks_kabel", "beinpresse_ein", "split_squat", "pistol", "beinstrecker_ein", "rumaenisch_ein", "glute_bridge_ein", "glute_kabel", "donkey_kicks", "beinbeuger_steh", "abduktion_kabel", "waden_ein", "seitbeugen", "seitstuetz_heben", "copenhagen", "rotation_maschine", "kh_reissen", "kb_snatch", "turkish"]);
 /* Pausen nach Studienlage: Grundübungen brauchen länger als Isolationsübungen, schwere Sätze länger als leichte.
@@ -289,6 +290,66 @@ function autoRest(lo, typ, group, table) { if (group === 'Rumpf') return 60; con
 const OLD_REST = Object.fromEntries(LIB_RAW.map(r => [r[0], r[8]])); // Standardpausen bis Version 1.2, für die Umstellung
 const LIB = LIB_RAW.map(([id, name, group, eq, sets, lo, hi, inc, rest, f = '']) => { const typ = COMPOUND.has(id) ? 'grund' : 'iso'; return { id, name, group, eq, sets, lo, hi, inc, rest: autoRest(lo, typ, group), bar: f.includes('b'), bw: f.includes('k'), sec: f.includes('s'), typ, uni: UNILATERAL.has(id) }; });
 const libEx = id => LIB.find(x => x.id === id);
+/* ---------- Geräte ----------
+   Dieselbe Übung an verschiedenen Geräten. Jede Variante ist eine eigene Übung mit eigenen Gewichten und eigenem Verlauf,
+   weil die Kilo-Angaben an Maschinen, Kabeln und freien Gewichten nicht vergleichbar sind. */
+const DEVICES = [
+  { Langhantel: 'bankdruecken', Kurzhantel: 'bank_kh', Maschine: 'brustpresse', Multipresse: 'bank_multi' },
+  { Langhantel: 'schraegbank_lh', Kurzhantel: 'schraeg_kh', Maschine: 'schraeg_presse', Multipresse: 'schraeg_multi' },
+  { Langhantel: 'negativbank', Kurzhantel: 'negativ_kh', Maschine: 'negativ_presse' },
+  { Kurzhantel: 'fliegende', Maschine: 'butterfly', Kabel: 'cable_cross' },
+  { Langhantel: 'ohp', 'Langhantel sitzend': 'ohp_sitzend', Kurzhantel: 'kh_schulter', 'Kurzhantel stehend': 'kh_schulter_steh', Maschine: 'schulter_maschine', Multipresse: 'schulter_multi' },
+  { Kurzhantel: 'kh_schulter_ein', Kettlebell: 'kb_schulter' },
+  { Kurzhantel: 'seitheben', Maschine: 'seitheben_maschine', Kabel: 'seitheben_kabel' },
+  { Kurzhantel: 'frontheben', Kabel: 'frontheben_kabel' },
+  { Kurzhantel: 'reverse_fly', Maschine: 'reverse_butterfly', Kabel: 'reverse_fly_kabel' },
+  { 'SZ-Stange': 'aufrecht_rudern', Kurzhantel: 'aufrecht_kh', Kabel: 'aufrecht_kabel' },
+  { Kurzhantel: 'aussenrot_kh', Kabel: 'aussenrot_kabel' },
+  { Langhantel: 'shrugs_lh', Kurzhantel: 'shrugs' },
+  { Langhantel: 'lh_rudern', Kurzhantel: 'kh_rudern_beide', 'Kurzhantel einarmig': 'kh_rudern', Maschine: 'rudern_maschine', Kabel: 'kabelrudern' },
+  { Kurzhantel: 'ueberzuege_kh', Kabel: 'ueberzuege_kabel' },
+  { Langhantel: 'kreuzheben', Kurzhantel: 'kreuzheben_kh', 'Trap-Bar': 'kreuzheben_trap' },
+  { Langhantel: 'lh_curls', 'SZ-Stange': 'sz_curls', Kurzhantel: 'kh_curls', Maschine: 'bizeps_maschine', Kabel: 'kabelcurls' },
+  { 'SZ-Stange': 'scottcurls', Kurzhantel: 'scott_kh' },
+  { Kurzhantel: 'hammercurls', 'Kabel (Seil)': 'hammer_seil' },
+  { Kabel: 'pushdown', 'Kabel (Seil)': 'pushdown_seil', Maschine: 'trizeps_maschine' },
+  { Kabel: 'ueberkopf_kabel', Kurzhantel: 'ueberkopf_kh' },
+  { 'SZ-Stange': 'french_press', Kurzhantel: 'french_kh' },
+  { Langhantel: 'enges_bank', Kurzhantel: 'enges_bank_kh' },
+  { Kurzhantel: 'kickbacks', Kabel: 'kickbacks_kabel' },
+  { 'SZ-Stange': 'reverse_curls', Kurzhantel: 'reverse_curls_kh' },
+  { Langhantel: 'handgelenk_lh', Kurzhantel: 'handgelenk' },
+  { Langhantel: 'kniebeuge', Kurzhantel: 'kniebeuge_kh', Multipresse: 'kniebeuge_multi', 'Ohne Gewicht': 'kniebeuge_bw' },
+  { Langhantel: 'ausfall_lh', Kurzhantel: 'ausfallschritte', 'Ohne Gewicht': 'ausfall_bw' },
+  { Langhantel: 'rumaenisch', Kurzhantel: 'rumaenisch_kh' },
+  { Langhantel: 'sumo', Kurzhantel: 'sumo_kh' },
+  { Langhantel: 'hip_thrust', Kurzhantel: 'hip_thrust_kh', Maschine: 'hip_thrust_maschine' },
+  { Kurzhantel: 'beinbeuger_kh', Maschine: 'beinbeuger_liegend' },
+  { Maschine: 'abduktoren', Kabel: 'abduktion_kabel' },
+  { Langhantel: 'waden_lh', Kurzhantel: 'waden_kh', Maschine: 'waden_stehend', Multipresse: 'waden_multi', 'Ohne Gewicht': 'waden_bw' },
+  { Kurzhantel: 'waden_kh_sitz', Maschine: 'waden_sitzend' },
+  { 'Ohne Gewicht': 'crunches', 'Mit Gewicht': 'crunch_gewicht', Maschine: 'bauchmaschine', Kabel: 'kabelcrunch' },
+  { 'Ohne Gewicht': 'russian_twist', 'Mit Gewicht': 'russian_kh' },
+  { Kettlebell: 'kb_swing', Kurzhantel: 'kh_swing' },
+  { Langhantel: 'thruster', Kurzhantel: 'thruster_kh' },
+  { Kettlebell: 'kb_clean_press', Kurzhantel: 'kh_clean_press' }
+].map(o => Object.entries(o).map(([label, id]) => ({ label, id })));
+const DEV_BY = {}; DEVICES.forEach(f => f.forEach(v => { DEV_BY[v.id] = f; }));
+const devicesOf = id => DEV_BY[id] || null;
+const devLabel = id => { const f = DEV_BY[id], v = f && f.find(x => x.id === id); return v ? v.label : ''; };
+/* Übung aus Plan oder Training auf ein anderes Gerät umstellen: eigene Einstellungen bleiben, reine Standardwerte kommen vom neuen Gerät */
+function toDevice(c, id) {
+  const a = libEx(c.id), b = libEx(id); if (!a || !b) return c;
+  const std = k => c[k] == null || c[k] === a[k], n = { ...c, id: b.id, bar: b.bar, bw: b.bw, group: b.group };
+  if (std('name')) n.name = b.name;
+  if (std('lo') && std('hi')) { n.lo = b.lo; n.hi = b.hi; }
+  if (std('inc')) n.inc = b.inc;
+  if (exTyp(c) === a.typ) n.typ = b.typ;
+  if (!!c.uni === a.uni) n.uni = b.uni;
+  if (!isManual(c)) { n.rest = stdRest(n); n.restManual = false; }
+  return n;
+}
+
 /* ---------- Übungssuche ----------
    Findet auch Umschreibungen, englische Namen, Mehrzahl und kleine Tippfehler („Seitenheben mit Freihanteln“). */
 const sNorm = x => String(x).toLowerCase().replace(/ß/g, 'ss').replace(/[’'´`]/g, '');
@@ -425,6 +486,10 @@ const READY = [
   { key: 'unterkoerper', name: 'Unterkörper', cat: 2, focus: 'Beine · Po · Bauch', ex: ['kniebeuge', 'rumaenisch', 'beinpresse', 'beinbeuger_liegend', 'waden_stehend', 'kabelcrunch'] },
   { key: 'push', name: 'Push', cat: 2, focus: 'Drücken: Brust · Schultern · Trizeps', ex: ['bankdruecken', 'schraeg_kh', 'ohp', 'seitheben', 'pushdown', 'ueberkopf_kabel'] },
   { key: 'pull', name: 'Pull', cat: 2, focus: 'Ziehen: Rücken · Bizeps · hintere Schulter', ex: ['klimmzuege', 'lh_rudern', 'kabelrudern', 'face_pulls', 'sz_curls', 'hammercurls'] },
+  { key: 'push_m', name: 'Push Maschinen', cat: 2, focus: 'Drücken an Maschinen, Trizeps am Kabel', ex: ['brustpresse', 'schraeg_presse', 'schulter_maschine', 'butterfly', 'seitheben_maschine', 'pushdown'] },
+  { key: 'push_kh', name: 'Push Kurzhanteln', cat: 2, focus: 'Drücken nur mit Kurzhanteln, gut fürs Hotel', ex: ['bank_kh', 'schraeg_kh', 'kh_schulter', 'fliegende', 'seitheben', 'ueberkopf_kh'] },
+  { key: 'pull_m', name: 'Pull Maschinen', cat: 2, focus: 'Ziehen an Maschinen und Kabeln', ex: ['latziehen', 'rudern_maschine', 'kabelrudern', 'reverse_butterfly', 'bizeps_maschine', 'hammer_seil'] },
+  { key: 'pull_kh', name: 'Pull Kurzhanteln', cat: 2, focus: 'Ziehen nur mit Kurzhanteln, gut fürs Hotel', ex: ['kh_rudern', 'kh_rudern_bank', 'reverse_fly', 'kh_curls', 'hammercurls', 'shrugs'] },
   { key: 'gk_a', name: 'Ganzkörper A', cat: 2, focus: 'Kniebeuge · Bankdrücken · Rudern', ex: ['kniebeuge', 'bankdruecken', 'lh_rudern', 'seitheben', 'pushdown', 'kabelcrunch'] },
   { key: 'gk_b', name: 'Ganzkörper B', cat: 2, focus: 'Kreuzheben · Schulter · Latzug', ex: ['rumaenisch', 'ohp', 'latziehen', 'ausfallschritte', 'sz_curls', 'beinheben'] },
   { key: 'gk_kh', name: 'Ganzkörper Kurzhanteln', cat: 2, focus: 'Nur Kurzhanteln, gut für zu Hause', ex: ['goblet', 'bank_kh', 'kh_rudern', 'kh_schulter', 'rumaenisch_kh', 'kh_curls'] }

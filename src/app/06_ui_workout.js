@@ -47,6 +47,8 @@ function KraftLog({ a }) {
 }
 function ExCard({ a, e, ei, now }) {
   const [restOpen, setRestOpen] = useState(false);
+  const [devOpen, setDevOpen] = useState(false);
+  const devs = devicesOf(e.id);
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState(false);
   const allDone = e.sets.length > 0 && e.sets.every(s => s.done);
@@ -63,10 +65,17 @@ function ExCard({ a, e, ei, now }) {
     ${allDone && open && !quiet(a) && html`<button class="link" style="align-self:flex-start" onClick=${() => setOpen(false)}>Einklappen</button>`}
     <div class="ex-title"><div class="grow"><div class="h3">${e.name}</div>
       <div class="row wrap" style="gap:4px 8px;margin-top:4px"><span class="tiny faint data" style="letter-spacing:0">${e.sets.length} × ${e.lo}–${e.hi} ${RU(e)}</span>
-        ${!quiet(a) && html`<button class="restchip" aria-expanded=${restOpen ? 'true' : 'false'} onClick=${() => setRestOpen(!restOpen)}>Pause ${fmtDur(restFor(e, a))}</button>`}
+        ${!quiet(a) && html`<button class="restchip" aria-expanded=${restOpen ? 'true' : 'false'} onClick=${() => { setRestOpen(!restOpen); setDevOpen(false); }}>Pause ${fmtDur(restFor(e, a))}</button>`}
+        ${devs && html`<button class="restchip dev" aria-expanded=${devOpen ? 'true' : 'false'} aria-label=${'Gerät: ' + devLabel(e.id) + ', ändern'} onClick=${() => { setDevOpen(!devOpen); setRestOpen(false); }}>${devLabel(e.id)}${I.down}</button>`}
         ${e.uni && html`<span class="tag">${uniLabel(e)}</span>`}${e.amrap && html`<span class="tag">letzter Satz max</span>`}</div></div>
       ${e.bar && html`<button class="btn sm ghost" onClick=${() => { const w = (e.sets.find(s => !s.done) || e.sets[0]).w; S.sheet = { type: 'plates', w: w || S.settings.prefs.bar }; commit(); }}>Scheiben</button>`}
     </div>
+    ${devOpen && devs && html`<div class="card flat stack" style="gap:10px;padding:12px">
+      <span class="small">${a.editing || a.log ? 'An welchem Gerät war das?' : 'Womit machst du die Übung heute?'}</span>
+      <div class="chips">${devs.map(v => { const l = lastBest(v.id), on = v.id === e.id; return html`<button class=${'chip c' + (on ? ' on' : '')} aria-pressed=${on ? 'true' : 'false'} onClick=${() => { setDevOpen(false); swapDevice(ei, v.id); }}>${v.label}${l && l.set.w > 0 ? html`<span class="dev-w">${fmtKg(l.set.w)} kg</span>` : null}</button>`; })}</div>
+      <p class="tiny faint" style="margin:0">Jedes Gerät hat eigene Gewichte und einen eigenen Verlauf.${a.editing ? '' : ' Die Auswahl gilt nur für heute.'}</p>
+      ${!a.editing && tpl(a.tpl) && html`<button class="link" style="align-self:flex-start;text-align:left" onClick=${() => { S.sheet = { type: 'dev', id: a.tpl }; commit(); }}>Alte Gewichte gehören zu einem anderen Gerät?</button>`}
+    </div>`}
     ${restOpen && !quiet(a) && html`<div class="card flat stack" style="gap:8px;padding:12px">
       ${auto ? html`<p class="small" style="margin:0">Immer nach Tabelle: ${restExplain(e, a)}. Abschalten unter Plan → Pausen.</p>`
         : html`<div class="row between" style="gap:10px"><span class="small">Pause zwischen den Sätzen</span><div style="width:150px"><${Stepper} label="Pause" value=${restFor(e, a)} min=${15} max=${600} step=${15} fmt=${fmtDur} onChange=${v => setExRest(e, v)} /></div></div>

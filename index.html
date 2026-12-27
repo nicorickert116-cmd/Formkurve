@@ -288,6 +288,13 @@ th.n{text-align:right}
 .restchip{font:600 12px/1 var(--font-data);letter-spacing:-.02em;color:var(--ink-2);background:var(--surface-2);border:1px solid var(--line);border-radius:999px;padding:6px 9px;min-height:28px}
 .restchip[aria-expanded="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
 .chip svg{width:16px;height:16px;flex:none}.btn svg{width:18px;height:18px;flex:none}
+.restchip.dev{display:inline-flex;align-items:center;gap:3px;font-family:var(--font-body);letter-spacing:0}
+.restchip.dev svg{width:13px;height:13px;transition:transform .2s ease}
+.restchip.dev[aria-expanded="true"] svg{transform:rotate(180deg)}
+.dev-w{font:600 12px var(--font-data);letter-spacing:-.03em;opacity:.75}
+.dev-row{display:flex;flex-direction:column;gap:9px;padding:13px 0;border-top:1px solid var(--line-2)}
+.dev-row b{font-weight:600}
+.dev-open{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:4px 0 10px}
 .restchip[aria-pressed="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
 .set.uni{grid-template-columns:22px minmax(0,1fr) 62px 46px 46px 44px;gap:6px}
 .set.uni .chk{width:44px}
@@ -579,7 +586,7 @@ const EQ_SYN = { Langhantel: 'langhanteln lh barbell stange', Kurzhantel: 'kurzh
 /* weitere Namen einer Übung, nur für die Suche */
 const ALIAS = {
   bankdruecken: 'flachbank bench press', bank_multi: 'smith machine', schraeg_multi: 'smith machine', schraegbank_lh: 'incline bench press', bank_kh: 'flachbank bench press', schraeg_kh: 'incline press', boden_kh: 'floor press bodenpresse', fliegende: 'flys butterfly', fliegende_schraeg: 'flys incline', ueberzuege_kh: 'pullover rücken lat',
-  cable_cross: 'kabelzug fliegende flys', cable_unten: 'kabelzug fliegende flys', butterfly: 'pec deck fliegende flys', brustpresse: 'chest press', schraeg_presse: 'chest press incline', liegestuetz: 'push ups pushups', liegestuetz_knie: 'push ups pushups knieliegestütze', liegestuetz_hand: 'push ups pushups incline', liegestuetz_fuss: 'push ups pushups decline', liegestuetz_klatsch: 'push ups pushups explosiv', dips: 'trizeps barren',
+  cable_cross: 'kabelzug fliegende flys', cable_unten: 'kabelzug fliegende flys', butterfly: 'pec deck fliegende flys', brustpresse: 'chest press', schraeg_presse: 'chest press incline', negativ_presse: 'chest press decline', liegestuetz: 'push ups pushups', liegestuetz_knie: 'push ups pushups knieliegestütze', liegestuetz_hand: 'push ups pushups incline', liegestuetz_fuss: 'push ups pushups decline', liegestuetz_klatsch: 'push ups pushups explosiv', dips: 'trizeps barren',
   klimmzuege: 'pull ups pullups obergriff', chinups: 'chin ups chinups bizeps', klimm_neutral: 'pull ups hammergriff parallelgriff', klimm_weit: 'pull ups breit', klimm_band: 'pull ups unterstützt assisted', klimm_negativ: 'pull ups exzentrisch', rudern_hang: 'inverted row australian pull ups', latziehen: 'latzug lat pulldown', latziehen_eng: 'latzug lat pulldown', latziehen_unter: 'latzug lat pulldown', latziehen_ein: 'latzug lat pulldown',
   lh_rudern: 'barbell row vorgebeugt', kh_rudern: 'dumbbell row', kh_rudern_beide: 'dumbbell row beidarmig', kh_rudern_bank: 'chest supported row brustgestützt', kabelrudern: 'seated row', rudern_maschine: 'row brustgestützt', kreuzheben: 'deadlift', kreuzheben_kh: 'deadlift', kreuzheben_trap: 'deadlift hex bar', hyperextensions: 'rückenstrecker', ruecken_maschine: 'hyperextensions back extension', shrugs: 'schulterheben nacken trapez', shrugs_lh: 'schulterheben nacken trapez',
   ohp: 'overhead press military press', ohp_sitzend: 'overhead press military press', kh_schulter: 'shoulder press sitzend', kh_schulter_steh: 'shoulder press overhead', kh_schulter_ein: 'shoulder press', schulter_multi: 'smith machine', pike: 'push ups', handstand_push: 'push ups', seitheben: 'lateral raise seitenheben', seitheben_sitz: 'lateral raise seitenheben', seitheben_ein: 'lateral raise seitenheben', seitheben_kabel: 'lateral raise seitenheben', seitheben_maschine: 'lateral raise seitenheben',
@@ -602,6 +609,7 @@ const LIB_RAW = [
   ['schraeg_multi', 'Schrägbankdrücken Multipresse', 'Brust', 'Maschine', 3, 8, 12, 2.5, 120],
   ['bank_kh', 'Bankdrücken Kurzhantel', 'Brust', 'Kurzhantel', 3, 8, 12, 2, 120],
   ['schraeg_kh', 'Schrägbankdrücken Kurzhantel', 'Brust', 'Kurzhantel', 3, 8, 12, 2, 120],
+  ['negativ_presse', 'Negativbrustpresse', 'Brust', 'Maschine', 3, 8, 12, 5, 120],
   ['negativ_kh', 'Negativbankdrücken Kurzhantel', 'Brust', 'Kurzhantel', 3, 8, 12, 2, 120],
   ['boden_kh', 'Bodendrücken Kurzhantel', 'Brust', 'Kurzhantel', 3, 8, 12, 2, 120],
   ['squeeze_press', 'Squeeze Press', 'Brust', 'Kurzhantel', 3, 10, 15, 2, 120],
@@ -840,7 +848,7 @@ const LIB_RAW = [
   ['seilspringen', 'Seilspringen', 'Ganzkörper', 'Körpergewicht', 3, 60, 120, 2.5, 90, 'ks']
 ];
 // Grundübungen: mehrgelenkig, viel Muskelmasse, brauchen längere Pausen
-const COMPOUND = new Set(["bankdruecken", "schraegbank_lh", "negativbank", "bank_kh", "schraeg_kh", "brustpresse", "liegestuetz", "dips", "klimmzuege", "chinups", "rudern_hang", "latziehen", "latziehen_eng", "lh_rudern", "kh_rudern", "kabelrudern", "tbar", "kreuzheben", "ohp", "kh_schulter", "schulter_maschine", "arnold", "landmine", "enges_bank", "bankdips", "kniebeuge", "frontkniebeuge", "beinpresse", "hackenschmidt", "goblet", "ausfallschritte", "bulgarian", "stepups", "rumaenisch", "rumaenisch_kh", "sumo", "hip_thrust", "kb_swing", "power_clean", "thruster", "kb_clean_press", "bank_multi", "schraeg_multi", "negativ_kh", "boden_kh", "squeeze_press", "schraeg_presse", "liegestuetz_knie", "liegestuetz_hand", "liegestuetz_fuss", "liegestuetz_klatsch", "klimm_neutral", "klimm_weit", "klimm_band", "klimm_negativ", "muscle_up", "latziehen_unter", "latziehen_ein", "pendlay", "kh_rudern_beide", "kh_rudern_bank", "renegade", "kabelrudern_weit", "kabelrudern_ein", "rudern_maschine", "kreuzheben_kh", "kreuzheben_trap", "rack_pulls", "ohp_sitzend", "push_press", "kh_schulter_steh", "kh_schulter_ein", "kb_schulter", "schulter_multi", "pike", "handstand_push", "enges_bank_kh", "dip_maschine", "liegestuetz_eng", "box_squat", "kniebeuge_multi", "kniebeuge_kh", "kniebeuge_bw", "beinpresse_ein", "pendulum", "sumo_squat", "ausfall_rueck", "ausfall_gehend", "ausfall_seit", "ausfall_lh", "ausfall_bw", "split_squat", "pistol", "jump_squat", "box_jumps", "rumaenisch_ein", "kreuzheben_gestreckt", "good_mornings", "sumo_kh", "hip_thrust_kh", "hip_thrust_maschine", "pull_through", "kh_swing", "hang_clean", "clean_jerk", "reissen", "kh_reissen", "thruster_kh", "kh_clean_press", "kb_snatch", "turkish", "burpees", "bear_crawl"]);
+const COMPOUND = new Set(["bankdruecken", "schraegbank_lh", "negativbank", "bank_kh", "schraeg_kh", "brustpresse", "liegestuetz", "dips", "klimmzuege", "chinups", "rudern_hang", "latziehen", "latziehen_eng", "lh_rudern", "kh_rudern", "kabelrudern", "tbar", "kreuzheben", "ohp", "kh_schulter", "schulter_maschine", "arnold", "landmine", "enges_bank", "bankdips", "kniebeuge", "frontkniebeuge", "beinpresse", "hackenschmidt", "goblet", "ausfallschritte", "bulgarian", "stepups", "rumaenisch", "rumaenisch_kh", "sumo", "hip_thrust", "kb_swing", "power_clean", "thruster", "kb_clean_press", "bank_multi", "schraeg_multi", "negativ_kh", "boden_kh", "squeeze_press", "schraeg_presse", "negativ_presse", "liegestuetz_knie", "liegestuetz_hand", "liegestuetz_fuss", "liegestuetz_klatsch", "klimm_neutral", "klimm_weit", "klimm_band", "klimm_negativ", "muscle_up", "latziehen_unter", "latziehen_ein", "pendlay", "kh_rudern_beide", "kh_rudern_bank", "renegade", "kabelrudern_weit", "kabelrudern_ein", "rudern_maschine", "kreuzheben_kh", "kreuzheben_trap", "rack_pulls", "ohp_sitzend", "push_press", "kh_schulter_steh", "kh_schulter_ein", "kb_schulter", "schulter_multi", "pike", "handstand_push", "enges_bank_kh", "dip_maschine", "liegestuetz_eng", "box_squat", "kniebeuge_multi", "kniebeuge_kh", "kniebeuge_bw", "beinpresse_ein", "pendulum", "sumo_squat", "ausfall_rueck", "ausfall_gehend", "ausfall_seit", "ausfall_lh", "ausfall_bw", "split_squat", "pistol", "jump_squat", "box_jumps", "rumaenisch_ein", "kreuzheben_gestreckt", "good_mornings", "sumo_kh", "hip_thrust_kh", "hip_thrust_maschine", "pull_through", "kh_swing", "hang_clean", "clean_jerk", "reissen", "kh_reissen", "thruster_kh", "kh_clean_press", "kb_snatch", "turkish", "burpees", "bear_crawl"]);
 // einarmig / einseitig: Wiederholungen je Satz für links und rechts getrennt
 const UNILATERAL = new Set(["kh_rudern", "konzentration", "bulgarian", "stepups", "seitstuetz", "holzhacker", "latziehen_ein", "renegade", "kabelrudern_ein", "kh_schulter_ein", "kb_schulter", "seitheben_ein", "aussenrot_kh", "aussenrot_kabel", "hammer_quer", "kabelcurls_ein", "bayesian", "scott_kh", "pushdown_ein", "ueberkopf_kh_ein", "kickbacks_kabel", "beinpresse_ein", "split_squat", "pistol", "beinstrecker_ein", "rumaenisch_ein", "glute_bridge_ein", "glute_kabel", "donkey_kicks", "beinbeuger_steh", "abduktion_kabel", "waden_ein", "seitbeugen", "seitstuetz_heben", "copenhagen", "rotation_maschine", "kh_reissen", "kb_snatch", "turkish"]);
 /* Pausen nach Studienlage: Grundübungen brauchen länger als Isolationsübungen, schwere Sätze länger als leichte.
@@ -853,6 +861,66 @@ function autoRest(lo, typ, group, table) { if (group === 'Rumpf') return 60; con
 const OLD_REST = Object.fromEntries(LIB_RAW.map(r => [r[0], r[8]])); // Standardpausen bis Version 1.2, für die Umstellung
 const LIB = LIB_RAW.map(([id, name, group, eq, sets, lo, hi, inc, rest, f = '']) => { const typ = COMPOUND.has(id) ? 'grund' : 'iso'; return { id, name, group, eq, sets, lo, hi, inc, rest: autoRest(lo, typ, group), bar: f.includes('b'), bw: f.includes('k'), sec: f.includes('s'), typ, uni: UNILATERAL.has(id) }; });
 const libEx = id => LIB.find(x => x.id === id);
+/* ---------- Geräte ----------
+   Dieselbe Übung an verschiedenen Geräten. Jede Variante ist eine eigene Übung mit eigenen Gewichten und eigenem Verlauf,
+   weil die Kilo-Angaben an Maschinen, Kabeln und freien Gewichten nicht vergleichbar sind. */
+const DEVICES = [
+  { Langhantel: 'bankdruecken', Kurzhantel: 'bank_kh', Maschine: 'brustpresse', Multipresse: 'bank_multi' },
+  { Langhantel: 'schraegbank_lh', Kurzhantel: 'schraeg_kh', Maschine: 'schraeg_presse', Multipresse: 'schraeg_multi' },
+  { Langhantel: 'negativbank', Kurzhantel: 'negativ_kh', Maschine: 'negativ_presse' },
+  { Kurzhantel: 'fliegende', Maschine: 'butterfly', Kabel: 'cable_cross' },
+  { Langhantel: 'ohp', 'Langhantel sitzend': 'ohp_sitzend', Kurzhantel: 'kh_schulter', 'Kurzhantel stehend': 'kh_schulter_steh', Maschine: 'schulter_maschine', Multipresse: 'schulter_multi' },
+  { Kurzhantel: 'kh_schulter_ein', Kettlebell: 'kb_schulter' },
+  { Kurzhantel: 'seitheben', Maschine: 'seitheben_maschine', Kabel: 'seitheben_kabel' },
+  { Kurzhantel: 'frontheben', Kabel: 'frontheben_kabel' },
+  { Kurzhantel: 'reverse_fly', Maschine: 'reverse_butterfly', Kabel: 'reverse_fly_kabel' },
+  { 'SZ-Stange': 'aufrecht_rudern', Kurzhantel: 'aufrecht_kh', Kabel: 'aufrecht_kabel' },
+  { Kurzhantel: 'aussenrot_kh', Kabel: 'aussenrot_kabel' },
+  { Langhantel: 'shrugs_lh', Kurzhantel: 'shrugs' },
+  { Langhantel: 'lh_rudern', Kurzhantel: 'kh_rudern_beide', 'Kurzhantel einarmig': 'kh_rudern', Maschine: 'rudern_maschine', Kabel: 'kabelrudern' },
+  { Kurzhantel: 'ueberzuege_kh', Kabel: 'ueberzuege_kabel' },
+  { Langhantel: 'kreuzheben', Kurzhantel: 'kreuzheben_kh', 'Trap-Bar': 'kreuzheben_trap' },
+  { Langhantel: 'lh_curls', 'SZ-Stange': 'sz_curls', Kurzhantel: 'kh_curls', Maschine: 'bizeps_maschine', Kabel: 'kabelcurls' },
+  { 'SZ-Stange': 'scottcurls', Kurzhantel: 'scott_kh' },
+  { Kurzhantel: 'hammercurls', 'Kabel (Seil)': 'hammer_seil' },
+  { Kabel: 'pushdown', 'Kabel (Seil)': 'pushdown_seil', Maschine: 'trizeps_maschine' },
+  { Kabel: 'ueberkopf_kabel', Kurzhantel: 'ueberkopf_kh' },
+  { 'SZ-Stange': 'french_press', Kurzhantel: 'french_kh' },
+  { Langhantel: 'enges_bank', Kurzhantel: 'enges_bank_kh' },
+  { Kurzhantel: 'kickbacks', Kabel: 'kickbacks_kabel' },
+  { 'SZ-Stange': 'reverse_curls', Kurzhantel: 'reverse_curls_kh' },
+  { Langhantel: 'handgelenk_lh', Kurzhantel: 'handgelenk' },
+  { Langhantel: 'kniebeuge', Kurzhantel: 'kniebeuge_kh', Multipresse: 'kniebeuge_multi', 'Ohne Gewicht': 'kniebeuge_bw' },
+  { Langhantel: 'ausfall_lh', Kurzhantel: 'ausfallschritte', 'Ohne Gewicht': 'ausfall_bw' },
+  { Langhantel: 'rumaenisch', Kurzhantel: 'rumaenisch_kh' },
+  { Langhantel: 'sumo', Kurzhantel: 'sumo_kh' },
+  { Langhantel: 'hip_thrust', Kurzhantel: 'hip_thrust_kh', Maschine: 'hip_thrust_maschine' },
+  { Kurzhantel: 'beinbeuger_kh', Maschine: 'beinbeuger_liegend' },
+  { Maschine: 'abduktoren', Kabel: 'abduktion_kabel' },
+  { Langhantel: 'waden_lh', Kurzhantel: 'waden_kh', Maschine: 'waden_stehend', Multipresse: 'waden_multi', 'Ohne Gewicht': 'waden_bw' },
+  { Kurzhantel: 'waden_kh_sitz', Maschine: 'waden_sitzend' },
+  { 'Ohne Gewicht': 'crunches', 'Mit Gewicht': 'crunch_gewicht', Maschine: 'bauchmaschine', Kabel: 'kabelcrunch' },
+  { 'Ohne Gewicht': 'russian_twist', 'Mit Gewicht': 'russian_kh' },
+  { Kettlebell: 'kb_swing', Kurzhantel: 'kh_swing' },
+  { Langhantel: 'thruster', Kurzhantel: 'thruster_kh' },
+  { Kettlebell: 'kb_clean_press', Kurzhantel: 'kh_clean_press' }
+].map(o => Object.entries(o).map(([label, id]) => ({ label, id })));
+const DEV_BY = {}; DEVICES.forEach(f => f.forEach(v => { DEV_BY[v.id] = f; }));
+const devicesOf = id => DEV_BY[id] || null;
+const devLabel = id => { const f = DEV_BY[id], v = f && f.find(x => x.id === id); return v ? v.label : ''; };
+/* Übung aus Plan oder Training auf ein anderes Gerät umstellen: eigene Einstellungen bleiben, reine Standardwerte kommen vom neuen Gerät */
+function toDevice(c, id) {
+  const a = libEx(c.id), b = libEx(id); if (!a || !b) return c;
+  const std = k => c[k] == null || c[k] === a[k], n = { ...c, id: b.id, bar: b.bar, bw: b.bw, group: b.group };
+  if (std('name')) n.name = b.name;
+  if (std('lo') && std('hi')) { n.lo = b.lo; n.hi = b.hi; }
+  if (std('inc')) n.inc = b.inc;
+  if (exTyp(c) === a.typ) n.typ = b.typ;
+  if (!!c.uni === a.uni) n.uni = b.uni;
+  if (!isManual(c)) { n.rest = stdRest(n); n.restManual = false; }
+  return n;
+}
+
 /* ---------- Übungssuche ----------
    Findet auch Umschreibungen, englische Namen, Mehrzahl und kleine Tippfehler („Seitenheben mit Freihanteln“). */
 const sNorm = x => String(x).toLowerCase().replace(/ß/g, 'ss').replace(/[’'´`]/g, '');
@@ -989,6 +1057,10 @@ const READY = [
   { key: 'unterkoerper', name: 'Unterkörper', cat: 2, focus: 'Beine · Po · Bauch', ex: ['kniebeuge', 'rumaenisch', 'beinpresse', 'beinbeuger_liegend', 'waden_stehend', 'kabelcrunch'] },
   { key: 'push', name: 'Push', cat: 2, focus: 'Drücken: Brust · Schultern · Trizeps', ex: ['bankdruecken', 'schraeg_kh', 'ohp', 'seitheben', 'pushdown', 'ueberkopf_kabel'] },
   { key: 'pull', name: 'Pull', cat: 2, focus: 'Ziehen: Rücken · Bizeps · hintere Schulter', ex: ['klimmzuege', 'lh_rudern', 'kabelrudern', 'face_pulls', 'sz_curls', 'hammercurls'] },
+  { key: 'push_m', name: 'Push Maschinen', cat: 2, focus: 'Drücken an Maschinen, Trizeps am Kabel', ex: ['brustpresse', 'schraeg_presse', 'schulter_maschine', 'butterfly', 'seitheben_maschine', 'pushdown'] },
+  { key: 'push_kh', name: 'Push Kurzhanteln', cat: 2, focus: 'Drücken nur mit Kurzhanteln, gut fürs Hotel', ex: ['bank_kh', 'schraeg_kh', 'kh_schulter', 'fliegende', 'seitheben', 'ueberkopf_kh'] },
+  { key: 'pull_m', name: 'Pull Maschinen', cat: 2, focus: 'Ziehen an Maschinen und Kabeln', ex: ['latziehen', 'rudern_maschine', 'kabelrudern', 'reverse_butterfly', 'bizeps_maschine', 'hammer_seil'] },
+  { key: 'pull_kh', name: 'Pull Kurzhanteln', cat: 2, focus: 'Ziehen nur mit Kurzhanteln, gut fürs Hotel', ex: ['kh_rudern', 'kh_rudern_bank', 'reverse_fly', 'kh_curls', 'hammercurls', 'shrugs'] },
   { key: 'gk_a', name: 'Ganzkörper A', cat: 2, focus: 'Kniebeuge · Bankdrücken · Rudern', ex: ['kniebeuge', 'bankdruecken', 'lh_rudern', 'seitheben', 'pushdown', 'kabelcrunch'] },
   { key: 'gk_b', name: 'Ganzkörper B', cat: 2, focus: 'Kreuzheben · Schulter · Latzug', ex: ['rumaenisch', 'ohp', 'latziehen', 'ausfallschritte', 'sz_curls', 'beinheben'] },
   { key: 'gk_kh', name: 'Ganzkörper Kurzhanteln', cat: 2, focus: 'Nur Kurzhanteln, gut für zu Hause', ex: ['goblet', 'bank_kh', 'kh_rudern', 'kh_schulter', 'rumaenisch_kh', 'kh_curls'] }
@@ -1605,6 +1677,98 @@ function setExUni(e, v) {
 }
 function removeSet(ei) { const e = S.active.ex[ei]; if (e.sets.length > 1) { const p = e.sets.pop(); const l = e.sets[e.sets.length - 1]; if (p.f && e.amrap && !l.done) l.f = true; touch(); } }
 function removeExercise(ei) { S.active.ex.splice(ei, 1); touch(); }
+/* ---------- Geräte ---------- */
+/* Übung im Plan, zu der eine heute getauschte Übung gehört */
+const planIdOf = e => e.swapOf || e.id;
+/* Sätze an einseitige bzw. beidseitige Ausführung anpassen */
+function sidesFor(sets, uni) { sets.forEach(s => { if (!s.done) return; if (uni) { if (s.rl == null) s.rl = s.r; if (s.rr == null) s.rr = s.r; } else if (s.rl != null || s.rr != null) { s.r = Math.min(s.rl != null ? s.rl : s.r, s.rr != null ? s.rr : s.r); s.rl = null; s.rr = null; } }); }
+/* heute an einem anderen Gerät: erledigte Sätze bleiben, offene bekommen das letzte Gewicht vom neuen Gerät */
+function swapDevice(ei, id) {
+  const a = S.active, e = a && a.ex[ei]; if (!e || e.id === id || !libEx(id)) return;
+  if (a.ex.some(x => x.id === id)) { toast(libEx(id).name + ' ist schon in dieser Einheit'); return; }
+  const cfg = toDevice({ ...e, start: null, sets: e.sets.length }, id), done = e.sets.filter(s => s.done), lastDone = done[done.length - 1];
+  if (a.editing) { const n = { ...e, ...cfg, sets: e.sets }; delete n.start; n.sets.forEach(s => { s.pr = false; }); sidesFor(n.sets, n.uni); a.ex[ei] = n; touch(); return; }
+  const n = buildExercise(cfg, a.id), t = tpl(a.tpl), from = planIdOf(e);
+  n.sets = n.sets.map((s, i) => (e.sets[i].done ? { ...e.sets[i], pr: false } : lastDone ? { ...s, w: lastDone.w } : s));
+  sidesFor(n.sets, n.uni);
+  if (from !== id && t && (t.exercises || []).some(c => c.id === from)) n.swapOf = from;
+  a.ex[ei] = n;
+  if (n.swapOf) toast('Heute ' + n.name + '. Im Plan bleibt ' + (devLabel(from) || 'alles gleich') + '.');
+  touch();
+}
+/* letzter Satz mit dem höchsten Gewicht an diesem Gerät, für die Geräte-Auswahl */
+function lastBest(id, until, src) {
+  for (const s of sortedSessions(src)) {
+    if (s.kind !== 'kraft' || (until && s.date > until) || (S.active && s.id === S.active.id)) continue;
+    const e = (s.ex || []).find(x => x.id === id); if (!e || !e.sets || !e.sets.length) continue;
+    const set = e.sets.reduce((m, x) => (!m || (x.w || 0) > (m.w || 0) ? x : m), null);
+    return { date: s.date, set, e };
+  }
+  return null;
+}
+/* Einträge einer Einheit auf andere Geräte umschreiben (map: alte ID → neue ID). Gewichte und Wiederholungen bleiben unverändert. */
+function moveEntries(ex, map) {
+  const out = [];
+  for (const e of ex || []) {
+    const a = map[e.id] && libEx(e.id), b = a && libEx(map[e.id]);
+    if (!b) { const same = out.find(x => x.id === e.id); if (same) same.sets = same.sets.concat(e.sets || []); else out.push(e); continue; }
+    const n = { ...e, id: b.id, name: !e.name || e.name === a.name ? b.name : e.name, bar: b.bar, bw: b.bw }, same = out.find(x => x.id === b.id);
+    if (same) out[out.indexOf(same)] = { ...same, sets: (same.sets || []).concat(n.sets || []) }; else out.push(n);
+  }
+  return out;
+}
+/* Verlauf zieht nur um, wenn das Gewicht an beiden Geräten gleich gemeint ist (nicht: Zusatzgewicht ↔ Gesamtgewicht) */
+const canMove = (from, to) => { const a = libEx(from), b = libEx(to); return !!a && !!b && a.bw === b.bw; };
+function movedSessions(map, until) {
+  const ids = Object.keys(map).filter(id => canMove(id, map[id]));
+  return ids.length ? Object.values(S.sessions).filter(s => s && s.kind === 'kraft' && (!until || s.date <= until) && (s.ex || []).some(e => ids.includes(e.id))) : [];
+}
+/* Geräte einer Einheit ändern; mit until zieht auch der Verlauf bis zu diesem Tag um. Alter Stand bleibt für „Rückgängig“ gespeichert. */
+function applyDevices(tplId, map, until) {
+  const t = tpl(tplId); if (!t) return 0;
+  const undo = { at: Date.now(), tpl: tplId, map: { ...map }, ex: {}, cfg: {} }, hist = {};
+  if (until) {
+    Object.keys(map).forEach(id => { if (canMove(id, map[id])) hist[id] = map[id]; });
+    const list = movedSessions(map, until).map(s => { undo.ex[s.id] = s.ex; return { ...s, ex: moveEntries(s.ex, hist) }; });
+    if (list.length) { const ns = { ...S.sessions }; list.forEach(s => { ns[s.id] = s; }); S.sessions = ns; Store.putSessions(list); }
+  }
+  undo.hist = hist;
+  t.exercises = t.exercises.filter(c => !map[c.id] || !t.exercises.some(x => x.id === map[c.id])).map(c => { if (!map[c.id]) return c; undo.cfg[c.id] = clone(c); return toDevice(c, map[c.id]); });
+  /* laufendes Training dieser Einheit: gehört es noch zur Korrektur, wechselt das Gerät mit, sonst bleibt heute alles, wie es ist */
+  const a = S.active;
+  if (a && a.kind === 'kraft' && !a.editing && a.tpl === tplId) {
+    undo.act = { id: a.id, ex: clone(a.ex) };
+    a.ex = a.ex.map(e => {
+      const from = planIdOf(e), to = map[from]; if (!to) return e;
+      if (e.id === to) { const n = { ...e }; delete n.swapOf; return n; }
+      const follow = e.id === from && !a.ex.some(x => x.id === to) && (until ? a.date <= until : !e.sets.some(s => s.done));
+      if (!follow) return { ...e, swapOf: to };
+      const n = { ...e, ...toDevice(e, to) }; sidesFor(n.sets, n.uni); return n;
+    });
+  }
+  S.meta.devUndo = undo; saveMeta(); refreshActive(); saveSettings();
+  return Object.keys(undo.ex).length;
+}
+function undoDevices() {
+  const u = S.meta.devUndo; if (!u) return;
+  const list = [];
+  for (const id of Object.keys(u.ex)) { const s = S.sessions[id]; if (s && JSON.stringify(s.ex) === JSON.stringify(moveEntries(u.ex[id], u.hist))) list.push({ ...s, ex: u.ex[id] }); }   // seitdem bearbeitete Einheiten nicht überschreiben
+  if (list.length) { const ns = { ...S.sessions }; list.forEach(s => { ns[s.id] = s; }); S.sessions = ns; Store.putSessions(list); }
+  const t = tpl(u.tpl); if (t && t.exercises) t.exercises = t.exercises.map(c => { const from = Object.keys(u.cfg).find(k => u.map[k] === c.id); return from && !t.exercises.some(x => x.id === from) ? u.cfg[from] : c; });
+  const a = S.active;
+  if (a && u.act && a.id === u.act.id) a.ex = a.ex.map(e => { const o = u.act.ex.find(x => x.id === e.id || u.map[x.id] === e.id); if (!o) return e; sidesFor(e.sets, o.uni); return { ...o, sets: e.sets }; });
+  delete S.meta.devUndo; saveMeta(); refreshActive(); saveSettings();
+}
+/* laufendes Training: Vergleichswerte und Vorschläge neu berechnen, eingetragene Sätze bleiben */
+function refreshActive() {
+  const a = S.active; if (!a || a.kind !== 'kraft' || a.editing) return;
+  a.ex.forEach(e => {
+    const n = buildExercise({ ...e, start: e.startW, sets: e.sets.length }, a.id), started = e.sets.some(s => s.done);
+    e.prev = n.prev; e.sug = n.sug;
+    e.sets.forEach((s, i) => { if (s.done) return; s.tr = n.sets[i].tr; if (!started) s.w = n.sets[i].w; });
+  });
+  saveActive();
+}
 /* Übung ist schon im Training: Auswahl schließen und hinscrollen */
 function showExercise(id) {
   S.sheet = null; commit();
@@ -1681,12 +1845,12 @@ function planDiff(a) {
   const plan = t.exercises, ids = plan.map(c => c.id), items = [];
   const cfgOf = e => ({ ...(exFromLib(e.id) || exd(e.id, e.name, 3, e.lo, e.hi, e.inc, e.rest, { bar: e.bar, bw: e.bw, group: e.group, typ: e.typ, uni: e.uni, sec: isSec(e) })),
     name: e.name, sets: e.sets.length, lo: e.lo, hi: e.hi, inc: e.inc, rest: e.rest, restManual: !!e.restManual, bar: !!e.bar, bw: !!e.bw, uni: !!e.uni, ...(e.amrap ? { amrap: true } : {}), start: e.startW != null ? e.startW : null });
-  a.ex.forEach(e => { if (!ids.includes(e.id) && e.sets.some(s => s.done)) items.push({ k: 'add', id: e.id, on: true, text: e.name, sub: 'neu dazu · ' + e.sets.length + ' Sätze', cfg: cfgOf(e) }); });
-  plan.forEach(c => { if (!a.ex.some(e => e.id === c.id)) items.push({ k: 'rm', id: c.id, on: false, text: c.name, sub: 'heute weggelassen · aus dem Plan nehmen' }); });
+  a.ex.forEach(e => { if (!ids.includes(planIdOf(e)) && e.sets.some(s => s.done)) items.push({ k: 'add', id: e.id, on: true, text: e.name, sub: 'neu dazu · ' + e.sets.length + ' Sätze', cfg: cfgOf(e) }); });
+  plan.forEach(c => { if (!a.ex.some(e => planIdOf(e) === c.id)) items.push({ k: 'rm', id: c.id, on: false, text: c.name, sub: 'heute weggelassen · aus dem Plan nehmen' }); });
   a.ex.forEach(e => { const c = plan.find(x => x.id === e.id); if (c && e.sets.length !== c.sets) items.push({ k: 'sets', id: e.id, n: e.sets.length, on: true, text: e.name, sub: e.sets.length + ' statt ' + c.sets + ' Sätze' }); });
-  const common = a.ex.map(e => e.id).filter(id => ids.includes(id));
+  const common = a.ex.map(planIdOf).filter(id => ids.includes(id));
   if (common.join() !== ids.filter(id => common.includes(id)).join()) items.push({ k: 'order', on: true, text: 'Reihenfolge', sub: 'so wie heute' });
-  return items.length ? { tpl: t.id, name: t.name, order: a.ex.map(e => e.id), items } : null;
+  return items.length ? { tpl: t.id, name: t.name, order: a.ex.map(planIdOf), items } : null;
 }
 function applyPlanDiff(p, on) {
   const t = tpl(p.tpl); if (!t) return 0;
@@ -2188,6 +2352,7 @@ function SheetHost() {
       onPick=${c => { if (t) { t.exercises.push(c); saveSettings(); } back(c.id); }} onClose=${() => back(null)} />`;
   }
   if (sh.type === 'tpl') return html`<${TplSheet} id=${sh.id} openId=${sh.open} onClose=${close} />`;
+  if (sh.type === 'dev') return html`<${DeviceSheet} id=${sh.id} onClose=${sh.back ? () => { S.sheet = { type: 'tpl', id: sh.id }; commit(); } : close} />`;
   if (sh.type === 'install') return html`<${InstallSheet} onClose=${close} />`;
   if (sh.type === 'logPick') return html`<${LogPickSheet} sh=${sh} onClose=${close} />`;
   if (sh.type === 'order') return html`<${OrderSheet} onClose=${close} />`;
@@ -2340,10 +2505,10 @@ function OrderSheet({ onClose }) {
   const [, force] = useState(0);
   if (!a || a.kind !== 'kraft') return null;
   const planIds = t && t.exercises ? t.exercises.map(x => x.id) : [];
-  const sess = a.ex.map(e => e.id).filter(id => planIds.includes(id));
+  const sess = a.ex.map(planIdOf).filter(id => planIds.includes(id));
   const differs = sess.join() !== planIds.filter(id => sess.includes(id)).join();
   const savePlan = () => {
-    const pos = id => { const i = a.ex.findIndex(e => e.id === id); return i < 0 ? 1000 + planIds.indexOf(id) : i; };
+    const pos = id => { const i = a.ex.findIndex(e => planIdOf(e) === id); return i < 0 ? 1000 + planIds.indexOf(id) : i; };
     t.exercises.sort((x, y) => pos(x.id) - pos(y.id)); saveSettings(); onClose(); toast('Neue Reihenfolge im Plan gespeichert');
   };
   return html`<${Sheet} onClose=${onClose} label="Reihenfolge">
@@ -2407,6 +2572,8 @@ function KraftLog({ a }) {
 }
 function ExCard({ a, e, ei, now }) {
   const [restOpen, setRestOpen] = useState(false);
+  const [devOpen, setDevOpen] = useState(false);
+  const devs = devicesOf(e.id);
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState(false);
   const allDone = e.sets.length > 0 && e.sets.every(s => s.done);
@@ -2423,10 +2590,17 @@ function ExCard({ a, e, ei, now }) {
     ${allDone && open && !quiet(a) && html`<button class="link" style="align-self:flex-start" onClick=${() => setOpen(false)}>Einklappen</button>`}
     <div class="ex-title"><div class="grow"><div class="h3">${e.name}</div>
       <div class="row wrap" style="gap:4px 8px;margin-top:4px"><span class="tiny faint data" style="letter-spacing:0">${e.sets.length} × ${e.lo}–${e.hi} ${RU(e)}</span>
-        ${!quiet(a) && html`<button class="restchip" aria-expanded=${restOpen ? 'true' : 'false'} onClick=${() => setRestOpen(!restOpen)}>Pause ${fmtDur(restFor(e, a))}</button>`}
+        ${!quiet(a) && html`<button class="restchip" aria-expanded=${restOpen ? 'true' : 'false'} onClick=${() => { setRestOpen(!restOpen); setDevOpen(false); }}>Pause ${fmtDur(restFor(e, a))}</button>`}
+        ${devs && html`<button class="restchip dev" aria-expanded=${devOpen ? 'true' : 'false'} aria-label=${'Gerät: ' + devLabel(e.id) + ', ändern'} onClick=${() => { setDevOpen(!devOpen); setRestOpen(false); }}>${devLabel(e.id)}${I.down}</button>`}
         ${e.uni && html`<span class="tag">${uniLabel(e)}</span>`}${e.amrap && html`<span class="tag">letzter Satz max</span>`}</div></div>
       ${e.bar && html`<button class="btn sm ghost" onClick=${() => { const w = (e.sets.find(s => !s.done) || e.sets[0]).w; S.sheet = { type: 'plates', w: w || S.settings.prefs.bar }; commit(); }}>Scheiben</button>`}
     </div>
+    ${devOpen && devs && html`<div class="card flat stack" style="gap:10px;padding:12px">
+      <span class="small">${a.editing || a.log ? 'An welchem Gerät war das?' : 'Womit machst du die Übung heute?'}</span>
+      <div class="chips">${devs.map(v => { const l = lastBest(v.id), on = v.id === e.id; return html`<button class=${'chip c' + (on ? ' on' : '')} aria-pressed=${on ? 'true' : 'false'} onClick=${() => { setDevOpen(false); swapDevice(ei, v.id); }}>${v.label}${l && l.set.w > 0 ? html`<span class="dev-w">${fmtKg(l.set.w)} kg</span>` : null}</button>`; })}</div>
+      <p class="tiny faint" style="margin:0">Jedes Gerät hat eigene Gewichte und einen eigenen Verlauf.${a.editing ? '' : ' Die Auswahl gilt nur für heute.'}</p>
+      ${!a.editing && tpl(a.tpl) && html`<button class="link" style="align-self:flex-start;text-align:left" onClick=${() => { S.sheet = { type: 'dev', id: a.tpl }; commit(); }}>Alte Gewichte gehören zu einem anderen Gerät?</button>`}
+    </div>`}
     ${restOpen && !quiet(a) && html`<div class="card flat stack" style="gap:8px;padding:12px">
       ${auto ? html`<p class="small" style="margin:0">Immer nach Tabelle: ${restExplain(e, a)}. Abschalten unter Plan → Pausen.</p>`
         : html`<div class="row between" style="gap:10px"><span class="small">Pause zwischen den Sätzen</span><div style="width:150px"><${Stepper} label="Pause" value=${restFor(e, a)} min=${15} max=${600} step=${15} fmt=${fmtDur} onChange=${v => setExRest(e, v)} /></div></div>
@@ -3549,7 +3723,7 @@ function Plan() {
         <p class="tiny faint" style="margin:0">„Plan neu einrichten“ behält deine Trainings im Verlauf.</p>
       </div></details>
     </section>
-    <p class="tiny faint" style="text-align:center;margin:6px 0 0">Formkurve 1.10.0</p>
+    <p class="tiny faint" style="text-align:center;margin:6px 0 0">Formkurve 1.11.0</p>
   </div>`;
 }
 /* ---------- fertige Einheiten ---------- */
@@ -3590,6 +3764,41 @@ function ReadySheet({ onClose }) {
     <button class="btn primary block" onClick=${onClose}>Fertig</button>
   </${Sheet}>`;
 }
+/* Geräte je Übung einer Einheit: falsch zugeordneten Verlauf umbuchen oder ab jetzt das Gerät wechseln */
+function DeviceSheet({ id, onClose }) {
+  const t = tpl(id), today = dkey(new Date());
+  const [sel, setSel] = useState({}), [mode, setMode] = useState('alt'), [until, setUntil] = useState(today), [done, setDone] = useState(null);
+  if (!t || t.kind !== 'kraft') return null;
+  const rows = t.exercises.filter(e => devicesOf(e.id)), other = t.exercises.filter(e => !devicesOf(e.id));
+  const map = {}; rows.forEach(e => { if (sel[e.id] && sel[e.id] !== e.id) map[e.id] = sel[e.id]; });
+  const n = Object.keys(map).length, old = mode === 'alt', hits = old ? movedSessions(map, until).length : 0, u = S.meta.devUndo;
+  const FREE = ['Langhantel', 'Kurzhantel', 'SZ-Stange'];
+  const toM = rows.filter(e => { const x = libEx(e.id); return FREE.includes(x.eq) && devicesOf(e.id).some(v => v.label === 'Maschine'); });
+  const allM = toM.length > 0 && toM.every(e => devLabel(sel[e.id]) === 'Maschine');
+  const undoBtn = u && u.tpl === id && html`<button class="btn sm ghost" onClick=${() => { undoDevices(); setDone(null); setSel({}); toast('Rückgängig gemacht'); }}>Rückgängig</button>`;
+  if (done) return html`<${Sheet} onClose=${onClose} label="Geräte">
+    <h2 class="h2">Geräte in ${t.name}</h2>
+    <div class=${'bo t-' + t.color} role="status"><span class="okdot">${I.check}</span><span class="grow"><b class="small">${done.n === 1 ? '1 Übung umgestellt' : done.n + ' Übungen umgestellt'}</b><span class="tiny muted bo-why">${done.hits ? (done.hits === 1 ? '1 Training' : done.hits + ' Trainings') + ' mit umgebucht.' : 'Der Verlauf ist unverändert.'}</span></span>${undoBtn}</div>
+    <div class="list">${rows.map(e => { const l = lastBest(e.id); return html`<div class="li" style="cursor:default" key=${e.id}><span class="grow"><b>${e.name}</b><div class="tiny faint">${devLabel(e.id)}</div></span><span class="r data">${l ? fmtSet(l.e.bw, l.set, false, isSec(l.e)) : '–'}</span></div>`; })}</div>
+    <button class="btn primary block" onClick=${onClose}>Fertig</button>
+  </${Sheet}>`;
+  return html`<${Sheet} onClose=${onClose} label="Geräte">
+    <h2 class="h2">Geräte in ${t.name}</h2>
+    <div class="seg" role="group" aria-label="Was möchtest du ändern?">${[['alt', 'Verlauf korrigieren'], ['neu', 'Ab jetzt wechseln']].map(([k, l]) => html`<button class=${mode === k ? 'on' : ''} aria-pressed=${mode === k ? 'true' : 'false'} onClick=${() => setMode(k)}>${l}</button>`)}</div>
+    <p class="small muted" style="margin:0">${old ? 'Stell ein, an welchem Gerät du trainiert hast. Deine bisherigen Gewichte ziehen mit um.' : 'Der Plan wechselt das Gerät. Dein bisheriger Verlauf bleibt beim alten Gerät.'}</p>
+    ${toM.length > 1 && html`<button class="btn sm" style="align-self:flex-start" disabled=${allM} onClick=${() => { const s = { ...sel }; toM.forEach(e => { s[e.id] = devicesOf(e.id).find(v => v.label === 'Maschine').id; }); setSel(s); }}>Alle auf Maschine</button>`}
+    <div class="stack" style="gap:0">${rows.map(e => { const l = lastBest(e.id, old ? until : null); return html`<div class="dev-row" key=${e.id}>
+      <div class="row between" style="gap:10px;align-items:baseline"><b>${e.name}</b><span class="tiny faint data" style="white-space:nowrap">${l ? fmtSet(l.e.bw, l.set, false, isSec(l.e)) + ' · ' + dateShort(l.date).slice(4) : 'noch kein Training'}</span></div>
+      <div class="chips">${devicesOf(e.id).map(v => { const on = (sel[e.id] || e.id) === v.id; return html`<button class=${'chip c t-' + t.color + (on ? ' on' : '')} aria-pressed=${on ? 'true' : 'false'} onClick=${() => setSel({ ...sel, [e.id]: v.id })}>${v.label}</button>`; })}</div>
+      ${old && map[e.id] && !canMove(e.id, map[e.id]) && html`<p class="tiny faint" style="margin:0">Hier wechselt nur der Plan, weil das Körpergewicht anders zählt.</p>`}
+    </div>`; })}</div>
+    ${other.length ? html`<p class="tiny faint" style="margin:0">Ohne Auswahl: ${other.map(e => e.name).join(', ')}</p>` : null}
+    ${old && html`<div class="card flat stack" style="gap:8px"><label class="field"><span>Trainings umbuchen bis einschließlich</span><input id="dev-until" type="date" class="inp" value=${until} max=${today} onChange=${e => e.target.value && setUntil(e.target.value)} /></label>
+      <p class="tiny faint" style="margin:0">Hast du zuletzt an einem anderen Gerät trainiert, z. B. im Urlaub? Dann nimm den letzten Tag davor.</p></div>`}
+    ${undoBtn && !n ? html`<div class="row between"><span class="small muted">Letzte Umstellung ${whenAgo(u.at)}</span>${undoBtn}</div>` : null}
+    <button class="btn primary block" disabled=${!n} onClick=${() => { if (S.active && S.active.editing) { toast('Erst die Bearbeitung beenden'); return; } const h = applyDevices(id, map, old ? until : null); setSel({}); setDone({ n, hits: h }); }}>${!n ? 'Gerät antippen zum Ändern' : old ? (n === 1 ? '1 Übung' : n + ' Übungen') + ' umstellen, ' + (hits === 1 ? '1 Training' : hits + ' Trainings') + ' umbuchen' : (n === 1 ? '1 Übung' : n + ' Übungen') + ' umstellen'}</button>
+  </${Sheet}>`;
+}
 function TplSheet({ id, openId, onClose }) {
   const st = S.settings, t = tpl(id); const [openEx, setOpenEx] = useState(openId || null);
   if (!t) return null;
@@ -3601,6 +3810,7 @@ function TplSheet({ id, openId, onClose }) {
     ${t.kind === 'kraft' && html`<div class="stack" style="gap:0">
       <div class="eyebrow" style="margin-bottom:4px">Übungen</div>
       ${!t.exercises.length && html`<p class="small muted" style="margin:6px 0">Noch keine Übungen. Füge welche aus der Bibliothek hinzu.</p>`}
+      ${t.exercises.some(e => devicesOf(e.id)) && html`<button class="dev-open" onClick=${() => { S.sheet = { type: 'dev', id: t.id, back: true }; commit(); }}><span class="grow"><b class="small">Geräte</b><span class="tiny faint" style="display:block;margin-top:2px">Maschine, Kurzhantel oder Kabel je Übung</span></span><span class="btn sm" aria-hidden="true">Ändern</span></button>`}
       <${BestOrder} list=${t.exercises} color=${t.color} save=${ch} key=${'bo' + t.id} />
       ${t.exercises.length > 1 && html`<p class="tiny faint" style="margin:0 0 4px">Reihenfolge ändern: Griff <span class="inl">${I.grip}</span> halten und ziehen.</p>`}
       <${ReorderList} items=${t.exercises} keyOf=${e => e.id} onMove=${(f, to) => { moveIn(t.exercises, f, to); ch(); }} render=${(e, i, grip) => html`<div class="edit-ex">

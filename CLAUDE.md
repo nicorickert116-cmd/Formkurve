@@ -21,15 +21,15 @@ Live: https://nicorickert116-cmd.github.io/Formkurve/
 - `src/vendor-htm-preact.js`: Preact + htm (UMD, global `htmPreact`). Nicht anfassen.
 - `src/app/*.js` werden in Namensreihenfolge zu **einem** Skript verbunden. Alles ist global, es gibt keine Imports.
   - `01_core.js`: Hilfsfunktionen, Trainingslogik (`suggest()` = doppelte Progression, `e1rm`)
-  - `02_library.js`: Übungsbibliothek (`LIB_RAW`, Flags: b = Langhantel mit Scheibenrechner, k = Körpergewicht, s = Sekunden/Halteübung; neue Übung zusätzlich in `COMPOUND` bzw. `UNILATERAL` eintragen, wenn sie Grundübung bzw. einseitig ist, und andere Namen in `ALIAS`; IDs nie ändern, daran hängt der Verlauf), Übungssuche (`searchEx`), Vorlagen, `READY` (fertige Einheiten), `normalizeSettings`
+  - `02_library.js`: Übungsbibliothek (`LIB_RAW`, Flags: b = Langhantel mit Scheibenrechner, k = Körpergewicht, s = Sekunden/Halteübung; neue Übung zusätzlich in `COMPOUND` bzw. `UNILATERAL` eintragen, wenn sie Grundübung bzw. einseitig ist, und andere Namen in `ALIAS`; IDs nie ändern, daran hängt der Verlauf), Geräte-Varianten derselben Übung (`DEVICES`: jede Variante hat eine eigene ID und damit eigene Gewichte), Übungssuche (`searchEx`), Vorlagen, `READY` (fertige Einheiten), `normalizeSettings`
   - `03_state.js`: Zustand `S`, Wochenplan, Speicher (IndexedDB), Töne/Vibration, iPhone-Funktionen (Erinnerungen, SideStore-Hinweis, Auto-Backup, Live-Aktivität `liveSync`), Theme/Start
-  - `04_actions.js`: Training starten/beenden (`startSession`, `toggleSet`, `finishSession`, `planDiff`), Pausen/Halte-Timer, Box-Timer, Ticker (250 ms), Statistik-Berechnung, Export/Import
+  - `04_actions.js`: Training starten/beenden (`startSession`, `toggleSet`, `finishSession`, `planDiff`), Pausen/Halte-Timer, Box-Timer, Ticker (250 ms), Geräte wechseln und Verlauf umbuchen (`swapDevice`, `applyDevices`, `undoDevices`), Statistik-Berechnung, Export/Import
   - `05_ui_base.js`: Icons `I`, kleine Komponenten (`Toggle`, `Sheet`), App-Rahmen, Tab „Heute“, Sortierliste
   - `06_ui_workout.js`: Trainingsansicht (Übungskarten, Pausen-Leiste `RestDock`/`HoldDock`), Boxen, Ausdauer, Sheets (Abschluss mit „Für nächstes Mal übernehmen?“)
   - `07_track.js`: GPS-Tracking für Ausdauer
   - `08_ui_data.js`: Verlauf, Diagramme, Formkurve-Diagramm
   - `09_onboarding.js`: Ersteinrichtung, Übungsauswahl (Suche nach Muskelgruppe), Installationshilfe, Nachtragen
-  - `10_stats_plan.js`: Statistik-Seite, Plan & Einstellungen, fertige Einheiten (`ReadySheet`), Fußzeile mit Versionsnummer
+  - `10_stats_plan.js`: Statistik-Seite, Plan & Einstellungen, fertige Einheiten (`ReadySheet`), Geräte je Einheit (`DeviceSheet`), Fußzeile mit Versionsnummer
 - Muster: Zustand in `S` ändern, dann `commit()` (neu zeichnen) bzw. `touch()` (laufendes Training speichern) oder `saveSettings()`.
 
 ## Version und Veröffentlichen
