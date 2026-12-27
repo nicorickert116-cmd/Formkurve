@@ -93,6 +93,12 @@ function setExUni(e, v) {
 }
 function removeSet(ei) { const e = S.active.ex[ei]; if (e.sets.length > 1) { const p = e.sets.pop(); const l = e.sets[e.sets.length - 1]; if (p.f && e.amrap && !l.done) l.f = true; touch(); } }
 function removeExercise(ei) { S.active.ex.splice(ei, 1); touch(); }
+/* Übung ist schon im Training: Auswahl schließen und hinscrollen */
+function showExercise(id) {
+  S.sheet = null; commit();
+  const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  setTimeout(() => { const el = document.getElementById('ex-' + id); if (el) el.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' }); }, 120);
+}
 function addExercise(cfg) {
   const a = S.active, t = tpl(a.tpl), inPlan = t && (t.exercises || []).some(c => c.id === cfg.id);
   a.ex.push(buildExercise(cfg, a.id)); S.sheet = null;

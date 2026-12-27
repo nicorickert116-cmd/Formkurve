@@ -280,6 +280,8 @@ th.n{text-align:right}
 .lib-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:11px 0;border-top:1px solid var(--line-2);text-align:left;width:100%}
 .lib-row .plus{width:34px;height:34px;border-radius:10px;background:var(--surface-2);display:grid;place-items:center;color:var(--ink-2)}
 .lib-row .plus svg{width:18px;height:18px}
+.lib-row.has b{color:var(--ink-2)}
+.lib-row.has .plus{background:none;color:var(--good)}
 .steps-ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
 .top .btn.sm{min-height:34px}
 .sheet>*{flex-shrink:0}
@@ -561,113 +563,286 @@ function suggest(cfg, last) {
 
 
 /* ---------- exercise library ---------- */
-const GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Po & Beinbeuger', 'Waden', 'Rumpf', 'Ganzkörper'];
+const GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Unterarme', 'Beine', 'Po & Beinbeuger', 'Waden', 'Rumpf', 'Ganzkörper'];
 const EQUIP = ['Langhantel', 'Kurzhantel', 'Kabel', 'Maschine', 'Körpergewicht', 'SZ-Stange', 'Kettlebell'];
 const LEG_GROUPS = ['Beine', 'Po & Beinbeuger', 'Waden'];
 /* Anzeige: „Rumpf“ heißt in der App „Bauch“ (gespeichert bleibt „Rumpf“, damit alte Daten passen) */
 const gLabel = g => (g === 'Rumpf' ? 'Bauch' : g || '');
-const GROUPS_UI = ['Brust', 'Rücken', 'Schultern', 'Rumpf', 'Bizeps', 'Trizeps', 'Beine', 'Po & Beinbeuger', 'Waden', 'Ganzkörper'];
+const GROUPS_UI = ['Brust', 'Rücken', 'Schultern', 'Rumpf', 'Bizeps', 'Trizeps', 'Unterarme', 'Beine', 'Po & Beinbeuger', 'Waden', 'Ganzkörper'];
 /* Suchbegriffe je Muskelgruppe: „Bauch“, „Arme“, „Po“ … finden alle passenden Übungen */
 const GROUP_SYN = { Brust: 'brust chest', 'Rücken': 'ruecken rucken lat back', Schultern: 'schulter schultern delts', Rumpf: 'bauch bauchmuskeln abs sixpack core rumpf',
-  Bizeps: 'arme arm bizeps biceps', Trizeps: 'arme arm trizeps triceps', Beine: 'beine bein oberschenkel quads', 'Po & Beinbeuger': 'po gesaess gesass glutes beine beinbeuger hamstrings',
+  Bizeps: 'arme arm bizeps biceps', Trizeps: 'arme arm trizeps triceps', Unterarme: 'arme arm unterarm griffkraft handgelenk forearms', Beine: 'beine bein oberschenkel quads', 'Po & Beinbeuger': 'po gesaess gesass glutes beine beinbeuger hamstrings',
   Waden: 'waden beine', 'Ganzkörper': 'ganzkoerper ganzkorper fullbody' };
+/* Suchbegriffe je Gerät: „Freihantel“, „Kurzhanteln“, „KH“ … */
+const EQ_SYN = { Langhantel: 'langhanteln lh barbell stange', Kurzhantel: 'kurzhanteln freihantel freihanteln hantel hanteln kh dumbbell dumbbells', Kabel: 'kabelzug seilzug cable', Maschine: 'geraet gerat machine',
+  'Körpergewicht': 'koerpergewicht eigengewicht ohne geraete gerate bodyweight', 'SZ-Stange': 'sz stange curlstange', Kettlebell: 'kettlebells kugelhantel kb' };
+/* weitere Namen einer Übung, nur für die Suche */
+const ALIAS = {
+  bankdruecken: 'flachbank bench press', bank_multi: 'smith machine', schraeg_multi: 'smith machine', schraegbank_lh: 'incline bench press', bank_kh: 'flachbank bench press', schraeg_kh: 'incline press', boden_kh: 'floor press bodenpresse', fliegende: 'flys butterfly', fliegende_schraeg: 'flys incline', ueberzuege_kh: 'pullover rücken lat',
+  cable_cross: 'kabelzug fliegende flys', cable_unten: 'kabelzug fliegende flys', butterfly: 'pec deck fliegende flys', brustpresse: 'chest press', schraeg_presse: 'chest press incline', liegestuetz: 'push ups pushups', liegestuetz_knie: 'push ups pushups knieliegestütze', liegestuetz_hand: 'push ups pushups incline', liegestuetz_fuss: 'push ups pushups decline', liegestuetz_klatsch: 'push ups pushups explosiv', dips: 'trizeps barren',
+  klimmzuege: 'pull ups pullups obergriff', chinups: 'chin ups chinups bizeps', klimm_neutral: 'pull ups hammergriff parallelgriff', klimm_weit: 'pull ups breit', klimm_band: 'pull ups unterstützt assisted', klimm_negativ: 'pull ups exzentrisch', rudern_hang: 'inverted row australian pull ups', latziehen: 'latzug lat pulldown', latziehen_eng: 'latzug lat pulldown', latziehen_unter: 'latzug lat pulldown', latziehen_ein: 'latzug lat pulldown',
+  lh_rudern: 'barbell row vorgebeugt', kh_rudern: 'dumbbell row', kh_rudern_beide: 'dumbbell row beidarmig', kh_rudern_bank: 'chest supported row brustgestützt', kabelrudern: 'seated row', rudern_maschine: 'row brustgestützt', kreuzheben: 'deadlift', kreuzheben_kh: 'deadlift', kreuzheben_trap: 'deadlift hex bar', hyperextensions: 'rückenstrecker', ruecken_maschine: 'hyperextensions back extension', shrugs: 'schulterheben nacken trapez', shrugs_lh: 'schulterheben nacken trapez',
+  ohp: 'overhead press military press', ohp_sitzend: 'overhead press military press', kh_schulter: 'shoulder press sitzend', kh_schulter_steh: 'shoulder press overhead', kh_schulter_ein: 'shoulder press', schulter_multi: 'smith machine', pike: 'push ups', handstand_push: 'push ups', seitheben: 'lateral raise seitenheben', seitheben_sitz: 'lateral raise seitenheben', seitheben_ein: 'lateral raise seitenheben', seitheben_kabel: 'lateral raise seitenheben', seitheben_maschine: 'lateral raise seitenheben',
+  frontheben: 'front raise vorne', frontheben_kabel: 'front raise vorne', reverse_fly: 'vorgebeugtes seitheben hintere schulter', reverse_fly_bank: 'hintere schulter seitheben', reverse_fly_kabel: 'hintere schulter', reverse_butterfly: 'hintere schulter', face_pulls: 'hintere schulter', y_raises: 'y raises hintere schulter', aufrecht_rudern: 'upright row nacken', aufrecht_kh: 'upright row nacken', aufrecht_kabel: 'upright row nacken', aussenrot_kh: 'rotatorenmanschette', aussenrot_kabel: 'rotatorenmanschette',
+  kh_curls: 'bizepscurls alternierend abwechselnd sitzend stehend', lh_curls: 'bizepscurls', sz_curls: 'bizepscurls', schraeg_curls: 'incline curls sitzend', hammer_quer: 'cross body kreuz', scottcurls: 'preacher curls', scott_kh: 'preacher curls', bizeps_maschine: 'curlmaschine',
+  pushdown: 'pushdown', pushdown_seil: 'pushdown', pushdown_ein: 'pushdown', ueberkopf_kabel: 'overhead extension', ueberkopf_kh: 'overhead extension', ueberkopf_kh_ein: 'overhead extension kurzhantel', french_press: 'skull crusher stirndrücken', french_kh: 'skull crusher stirndrücken', enges_bank: 'close grip', enges_bank_kh: 'close grip', liegestuetz_eng: 'push ups diamant diamond',
+  handgelenk: 'wrist curls', handgelenk_ober: 'wrist curls handgelenkstrecken', handgelenk_lh: 'wrist curls', reverse_curls: 'curls obergriff', reverse_curls_kh: 'curls obergriff', farmers_walk: 'farmers walk koffertragen farmer carry', dead_hang: 'dead hang hängen',
+  kniebeuge: 'squats back squat', frontkniebeuge: 'front squat', box_squat: 'squats', kniebeuge_multi: 'squats smith machine', kniebeuge_kh: 'squats', kniebeuge_bw: 'squats air', beinpresse: 'leg press', beinpresse_ein: 'leg press', hackenschmidt: 'hack squat', pendulum: 'pendulum squat', goblet: 'kniebeuge', sumo_squat: 'squats', ausfallschritte: 'lunges', ausfall_rueck: 'reverse lunges', ausfall_gehend: 'walking lunges', ausfall_seit: 'side lunges cossack', ausfall_lh: 'lunges', ausfall_bw: 'lunges', bulgarian: 'bulgarian split squat', split_squat: 'split squat', stepups: 'aufsteiger', pistol: 'einbeinige kniebeuge', jump_squat: 'jump squats', box_jumps: 'kastensprünge', wandsitzen: 'wall sit', beinstrecker: 'leg extension', beinstrecker_ein: 'leg extension', adduktoren: 'innenschenkel',
+  rumaenisch: 'romanian deadlift rdl', rumaenisch_kh: 'romanian deadlift rdl', rumaenisch_ein: 'romanian deadlift rdl standwaage', kreuzheben_gestreckt: 'stiff leg deadlift', sumo: 'deadlift', sumo_kh: 'deadlift', hip_thrust: 'hüftstoßen', hip_thrust_kh: 'hüftstoßen', hip_thrust_maschine: 'hüftstoßen', glute_bridge: 'beckenheben', glute_bridge_ein: 'beckenheben', beinbeuger_liegend: 'leg curl', beinbeuger_sitzend: 'leg curl', beinbeuger_steh: 'leg curl', beinbeuger_kh: 'leg curl', nordic: 'beinbeuger', abduktoren: 'außenschenkel', abduktion_kabel: 'abduktoren',
+  waden_stehend: 'calf raise', waden_sitzend: 'calf raise', waden_presse: 'calf raise', waden_kh: 'calf raise stehend', waden_kh_sitz: 'calf raise', waden_ein: 'calf raise', waden_bw: 'calf raise', waden_lh: 'calf raise', waden_multi: 'calf raise smith machine', tibialis: 'tibialis raises',
+  beinheben: 'leg raises', beinheben_liegend: 'leg raises', beinheben_dip: 'leg raises', knieheben: 'knee raises', fahrrad_crunch: 'bicycle', ab_roller: 'bauchroller ab wheel', plank: 'unterarmstütz planke', plank_tippen: 'shoulder taps planke', seitstuetz: 'side plank', seitstuetz_heben: 'side plank', seitbeugen: 'side bends', v_ups: 'v ups', flutter: 'scherenschlag', dead_bug: 'toter käfer', bird_dog: 'vierfüßler', fersentippen: 'heel taps', rotation_maschine: 'torso rotation', holzhacker: 'woodchopper', bauchmaschine: 'crunch machine', situps: 'situps', situps_schraeg: 'situps negativbank',
+  power_clean: 'power clean', hang_clean: 'hang clean', clean_jerk: 'clean and jerk', reissen: 'snatch', kh_reissen: 'dumbbell snatch', kh_clean_press: 'umsetzen drücken', bear_crawl: 'bear crawl', hampelmann: 'jumping jacks', seilspringen: 'jump rope springseil'
+};
 // id, name, group, equipment, sets, reps from, reps to, step kg, rest s, flags (b = barbell plates, k = bodyweight, s = Sekunden statt Wiederholungen)
 const LIB_RAW = [
   ['bankdruecken', 'Bankdrücken', 'Brust', 'Langhantel', 4, 6, 10, 2.5, 150, 'b'],
   ['schraegbank_lh', 'Schrägbankdrücken', 'Brust', 'Langhantel', 3, 6, 10, 2.5, 150, 'b'],
   ['negativbank', 'Negativbankdrücken', 'Brust', 'Langhantel', 3, 6, 10, 2.5, 120, 'b'],
+  ['bank_multi', 'Bankdrücken Multipresse', 'Brust', 'Maschine', 3, 8, 12, 2.5, 120],
+  ['schraeg_multi', 'Schrägbankdrücken Multipresse', 'Brust', 'Maschine', 3, 8, 12, 2.5, 120],
   ['bank_kh', 'Bankdrücken Kurzhantel', 'Brust', 'Kurzhantel', 3, 8, 12, 2, 120],
   ['schraeg_kh', 'Schrägbankdrücken Kurzhantel', 'Brust', 'Kurzhantel', 3, 8, 12, 2, 120],
+  ['negativ_kh', 'Negativbankdrücken Kurzhantel', 'Brust', 'Kurzhantel', 3, 8, 12, 2, 120],
+  ['boden_kh', 'Bodendrücken Kurzhantel', 'Brust', 'Kurzhantel', 3, 8, 12, 2, 120],
+  ['squeeze_press', 'Squeeze Press', 'Brust', 'Kurzhantel', 3, 10, 15, 2, 120],
   ['fliegende', 'Fliegende Kurzhantel', 'Brust', 'Kurzhantel', 3, 10, 15, 1, 75],
+  ['fliegende_schraeg', 'Fliegende auf der Schrägbank', 'Brust', 'Kurzhantel', 3, 10, 15, 1, 90],
+  ['ueberzuege_kh', 'Überzüge Kurzhantel', 'Brust', 'Kurzhantel', 3, 10, 15, 2, 90],
   ['cable_cross', 'Cable Crossover', 'Brust', 'Kabel', 3, 12, 15, 2.5, 60],
+  ['cable_unten', 'Cable Crossover von unten', 'Brust', 'Kabel', 3, 12, 15, 2.5, 90],
   ['butterfly', 'Butterfly', 'Brust', 'Maschine', 3, 10, 15, 2.5, 60],
   ['brustpresse', 'Brustpresse', 'Brust', 'Maschine', 3, 8, 12, 5, 90],
+  ['schraeg_presse', 'Schrägbrustpresse', 'Brust', 'Maschine', 3, 8, 12, 5, 120],
   ['liegestuetz', 'Liegestütze', 'Brust', 'Körpergewicht', 3, 10, 20, 2.5, 60, 'k'],
+  ['liegestuetz_knie', 'Liegestütze auf den Knien', 'Brust', 'Körpergewicht', 3, 10, 20, 2.5, 90, 'k'],
+  ['liegestuetz_hand', 'Liegestütze Hände erhöht', 'Brust', 'Körpergewicht', 3, 10, 20, 2.5, 90, 'k'],
+  ['liegestuetz_fuss', 'Liegestütze Füße erhöht', 'Brust', 'Körpergewicht', 3, 8, 15, 2.5, 120, 'k'],
+  ['liegestuetz_klatsch', 'Klatsch-Liegestütze', 'Brust', 'Körpergewicht', 3, 5, 10, 2.5, 180, 'k'],
   ['dips', 'Dips', 'Brust', 'Körpergewicht', 3, 8, 12, 2.5, 90, 'k'],
   ['klimmzuege', 'Klimmzüge', 'Rücken', 'Körpergewicht', 4, 6, 10, 2.5, 150, 'k'],
   ['chinups', 'Klimmzüge im Untergriff', 'Rücken', 'Körpergewicht', 3, 6, 10, 2.5, 120, 'k'],
+  ['klimm_neutral', 'Klimmzüge neutraler Griff', 'Rücken', 'Körpergewicht', 3, 6, 10, 2.5, 150, 'k'],
+  ['klimm_weit', 'Klimmzüge weiter Griff', 'Rücken', 'Körpergewicht', 3, 6, 10, 2.5, 150, 'k'],
+  ['klimm_band', 'Klimmzüge mit Band-Hilfe', 'Rücken', 'Körpergewicht', 3, 6, 12, 2.5, 150, 'k'],
+  ['klimm_negativ', 'Negative Klimmzüge', 'Rücken', 'Körpergewicht', 3, 3, 6, 2.5, 180, 'k'],
+  ['muscle_up', 'Muscle-ups', 'Rücken', 'Körpergewicht', 3, 3, 6, 2.5, 180, 'k'],
   ['rudern_hang', 'Rudern im Hang', 'Rücken', 'Körpergewicht', 3, 8, 15, 2.5, 90, 'k'],
   ['latziehen', 'Latziehen', 'Rücken', 'Kabel', 3, 8, 12, 5, 90],
   ['latziehen_eng', 'Latziehen eng', 'Rücken', 'Kabel', 3, 10, 12, 5, 90],
+  ['latziehen_unter', 'Latziehen im Untergriff', 'Rücken', 'Kabel', 3, 8, 12, 5, 120],
+  ['latziehen_ein', 'Latziehen einarmig', 'Rücken', 'Kabel', 3, 10, 12, 2.5, 120],
   ['lh_rudern', 'Langhantelrudern', 'Rücken', 'Langhantel', 3, 8, 12, 2.5, 120, 'b'],
+  ['pendlay', 'Pendlay-Rudern', 'Rücken', 'Langhantel', 3, 5, 8, 2.5, 180, 'b'],
   ['kh_rudern', 'Kurzhantelrudern einarmig', 'Rücken', 'Kurzhantel', 3, 8, 12, 2, 90],
+  ['kh_rudern_beide', 'Kurzhantelrudern vorgebeugt', 'Rücken', 'Kurzhantel', 3, 8, 12, 2, 120],
+  ['kh_rudern_bank', 'Kurzhantelrudern auf der Schrägbank', 'Rücken', 'Kurzhantel', 3, 8, 12, 2, 120],
+  ['renegade', 'Renegade Rows', 'Rücken', 'Kurzhantel', 3, 8, 12, 2, 120],
   ['kabelrudern', 'Kabelrudern sitzend', 'Rücken', 'Kabel', 3, 10, 14, 5, 90],
+  ['kabelrudern_weit', 'Kabelrudern weiter Griff', 'Rücken', 'Kabel', 3, 10, 14, 5, 120],
+  ['kabelrudern_ein', 'Kabelrudern einarmig', 'Rücken', 'Kabel', 3, 10, 12, 2.5, 120],
+  ['rudern_maschine', 'Rudern an der Maschine', 'Rücken', 'Maschine', 3, 8, 12, 5, 120],
   ['tbar', 'T-Bar-Rudern', 'Rücken', 'Maschine', 3, 8, 12, 2.5, 120],
   ['kreuzheben', 'Kreuzheben', 'Rücken', 'Langhantel', 3, 5, 8, 5, 180, 'b'],
+  ['kreuzheben_kh', 'Kreuzheben Kurzhantel', 'Rücken', 'Kurzhantel', 3, 8, 12, 2, 150],
+  ['kreuzheben_trap', 'Kreuzheben Trap-Bar', 'Rücken', 'Langhantel', 3, 5, 8, 5, 180],
+  ['rack_pulls', 'Rack Pulls', 'Rücken', 'Langhantel', 3, 5, 8, 5, 180, 'b'],
   ['ueberzuege_kabel', 'Überzüge am Kabel', 'Rücken', 'Kabel', 3, 12, 15, 2.5, 60],
   ['hyperextensions', 'Hyperextensions', 'Rücken', 'Körpergewicht', 3, 12, 15, 2.5, 60, 'k'],
+  ['ruecken_maschine', 'Rückenstrecker Maschine', 'Rücken', 'Maschine', 3, 12, 15, 5, 90],
+  ['superman', 'Superman', 'Rücken', 'Körpergewicht', 3, 12, 20, 2.5, 90, 'k'],
   ['shrugs', 'Shrugs Kurzhantel', 'Rücken', 'Kurzhantel', 3, 10, 15, 2, 60],
+  ['shrugs_lh', 'Shrugs Langhantel', 'Rücken', 'Langhantel', 3, 8, 12, 5, 120, 'b'],
   ['ohp', 'Schulterdrücken stehend', 'Schultern', 'Langhantel', 3, 6, 10, 2.5, 150, 'b'],
+  ['ohp_sitzend', 'Schulterdrücken sitzend', 'Schultern', 'Langhantel', 3, 6, 10, 2.5, 150, 'b'],
+  ['push_press', 'Push Press', 'Schultern', 'Langhantel', 3, 5, 8, 2.5, 180, 'b'],
   ['kh_schulter', 'Schulterdrücken Kurzhantel', 'Schultern', 'Kurzhantel', 3, 8, 12, 2, 120],
+  ['kh_schulter_steh', 'Schulterdrücken Kurzhantel stehend', 'Schultern', 'Kurzhantel', 3, 8, 12, 2, 120],
+  ['kh_schulter_ein', 'Schulterdrücken Kurzhantel einarmig', 'Schultern', 'Kurzhantel', 3, 8, 12, 2, 120],
+  ['kb_schulter', 'Schulterdrücken Kettlebell einarmig', 'Schultern', 'Kettlebell', 3, 6, 10, 4, 150],
   ['schulter_maschine', 'Schulterdrücken Maschine', 'Schultern', 'Maschine', 3, 8, 12, 2.5, 90],
+  ['schulter_multi', 'Schulterdrücken Multipresse', 'Schultern', 'Maschine', 3, 8, 12, 2.5, 120],
   ['arnold', 'Arnold Press', 'Schultern', 'Kurzhantel', 3, 8, 12, 2, 90],
   ['landmine', 'Landmine Press', 'Schultern', 'Langhantel', 3, 8, 12, 2.5, 90],
+  ['pike', 'Pike-Liegestütze', 'Schultern', 'Körpergewicht', 3, 6, 12, 2.5, 150, 'k'],
+  ['handstand_push', 'Handstand-Liegestütze', 'Schultern', 'Körpergewicht', 3, 3, 8, 2.5, 180, 'k'],
+  ['handstand', 'Handstand an der Wand', 'Schultern', 'Körpergewicht', 3, 20, 45, 2.5, 90, 'ks'],
   ['seitheben', 'Seitheben', 'Schultern', 'Kurzhantel', 3, 12, 20, 1, 60],
+  ['seitheben_sitz', 'Seitheben sitzend', 'Schultern', 'Kurzhantel', 3, 12, 20, 1, 90],
+  ['seitheben_ein', 'Seitheben einarmig', 'Schultern', 'Kurzhantel', 3, 12, 20, 1, 90],
   ['seitheben_kabel', 'Seitheben am Kabel', 'Schultern', 'Kabel', 3, 12, 20, 1, 60],
+  ['seitheben_maschine', 'Seitheben Maschine', 'Schultern', 'Maschine', 3, 12, 20, 2.5, 90],
   ['frontheben', 'Frontheben', 'Schultern', 'Kurzhantel', 3, 10, 15, 1, 60],
+  ['frontheben_kabel', 'Frontheben am Kabel', 'Schultern', 'Kabel', 3, 10, 15, 2.5, 90],
   ['reverse_fly', 'Reverse Flys', 'Schultern', 'Kurzhantel', 3, 12, 20, 1, 60],
+  ['reverse_fly_bank', 'Reverse Flys auf der Schrägbank', 'Schultern', 'Kurzhantel', 3, 12, 20, 1, 90],
+  ['reverse_fly_kabel', 'Reverse Flys am Kabel', 'Schultern', 'Kabel', 3, 12, 20, 1, 90],
+  ['y_raises', 'Y-Heben auf der Schrägbank', 'Schultern', 'Kurzhantel', 3, 10, 15, 1, 90],
   ['reverse_butterfly', 'Reverse Butterfly', 'Schultern', 'Maschine', 3, 12, 15, 2.5, 60],
   ['face_pulls', 'Face Pulls', 'Schultern', 'Kabel', 3, 12, 20, 2.5, 60],
   ['aufrecht_rudern', 'Aufrechtes Rudern', 'Schultern', 'SZ-Stange', 3, 10, 12, 2.5, 75],
+  ['aufrecht_kh', 'Aufrechtes Rudern Kurzhantel', 'Schultern', 'Kurzhantel', 3, 10, 15, 2, 90],
+  ['aufrecht_kabel', 'Aufrechtes Rudern am Kabel', 'Schultern', 'Kabel', 3, 10, 15, 2.5, 90],
+  ['aussenrot_kh', 'Außenrotation Kurzhantel', 'Schultern', 'Kurzhantel', 3, 12, 20, 1, 90],
+  ['aussenrot_kabel', 'Außenrotation am Kabel', 'Schultern', 'Kabel', 3, 12, 20, 1, 90],
   ['lh_curls', 'Langhantelcurls', 'Bizeps', 'Langhantel', 3, 8, 12, 2.5, 75],
   ['sz_curls', 'SZ-Curls', 'Bizeps', 'SZ-Stange', 3, 8, 12, 2.5, 75],
   ['kh_curls', 'Kurzhantelcurls', 'Bizeps', 'Kurzhantel', 3, 8, 12, 1, 60],
+  ['schraeg_curls', 'Schrägbankcurls', 'Bizeps', 'Kurzhantel', 3, 8, 12, 1, 120],
   ['hammercurls', 'Hammercurls', 'Bizeps', 'Kurzhantel', 3, 10, 14, 2, 60],
+  ['hammer_quer', 'Hammercurls quer zur Brust', 'Bizeps', 'Kurzhantel', 3, 10, 14, 2, 120],
+  ['hammer_seil', 'Hammercurls am Seil', 'Bizeps', 'Kabel', 3, 10, 15, 2.5, 90],
   ['konzentration', 'Konzentrationscurls', 'Bizeps', 'Kurzhantel', 3, 10, 15, 1, 60],
+  ['zottman', 'Zottman-Curls', 'Bizeps', 'Kurzhantel', 3, 8, 12, 1, 120],
+  ['spider_curls', 'Spider Curls', 'Bizeps', 'Kurzhantel', 3, 10, 15, 1, 90],
   ['kabelcurls', 'Kabelcurls', 'Bizeps', 'Kabel', 3, 10, 15, 2.5, 60],
+  ['kabelcurls_ein', 'Kabelcurls einarmig', 'Bizeps', 'Kabel', 3, 10, 15, 1, 90],
+  ['bayesian', 'Bayesian Curls', 'Bizeps', 'Kabel', 3, 10, 15, 1, 90],
   ['scottcurls', 'Scottcurls', 'Bizeps', 'SZ-Stange', 3, 8, 12, 2.5, 75],
+  ['scott_kh', 'Scottcurls Kurzhantel', 'Bizeps', 'Kurzhantel', 3, 8, 12, 1, 120],
+  ['bizeps_maschine', 'Bizepsmaschine', 'Bizeps', 'Maschine', 3, 10, 15, 2.5, 90],
   ['pushdown', 'Trizepsdrücken am Kabel', 'Trizeps', 'Kabel', 3, 10, 15, 2.5, 60],
+  ['pushdown_seil', 'Trizepsdrücken am Seil', 'Trizeps', 'Kabel', 3, 10, 15, 2.5, 90],
+  ['pushdown_ein', 'Trizepsdrücken am Kabel einarmig', 'Trizeps', 'Kabel', 3, 10, 15, 1, 90],
   ['ueberkopf_kabel', 'Trizepsdrücken über Kopf am Kabel', 'Trizeps', 'Kabel', 3, 10, 15, 2.5, 60],
   ['ueberkopf_kh', 'Trizepsdrücken über Kopf Kurzhantel', 'Trizeps', 'Kurzhantel', 3, 10, 12, 2, 60],
+  ['ueberkopf_kh_ein', 'Trizepsdrücken über Kopf einarmig', 'Trizeps', 'Kurzhantel', 3, 10, 15, 1, 90],
   ['french_press', 'French Press', 'Trizeps', 'SZ-Stange', 3, 8, 12, 2.5, 75],
+  ['french_kh', 'French Press Kurzhantel', 'Trizeps', 'Kurzhantel', 3, 8, 12, 1, 120],
+  ['tate_press', 'Tate Press', 'Trizeps', 'Kurzhantel', 3, 10, 15, 1, 90],
   ['enges_bank', 'Enges Bankdrücken', 'Trizeps', 'Langhantel', 3, 6, 10, 2.5, 120, 'b'],
+  ['enges_bank_kh', 'Enges Bankdrücken Kurzhantel', 'Trizeps', 'Kurzhantel', 3, 8, 12, 2, 120],
   ['kickbacks', 'Trizeps-Kickbacks', 'Trizeps', 'Kurzhantel', 3, 12, 15, 1, 60],
+  ['kickbacks_kabel', 'Trizeps-Kickbacks am Kabel', 'Trizeps', 'Kabel', 3, 12, 15, 1, 90],
+  ['trizeps_maschine', 'Trizepsmaschine', 'Trizeps', 'Maschine', 3, 10, 15, 2.5, 90],
+  ['dip_maschine', 'Dip-Maschine', 'Trizeps', 'Maschine', 3, 8, 12, 5, 120],
   ['bankdips', 'Bankdips', 'Trizeps', 'Körpergewicht', 3, 10, 15, 2.5, 60, 'k'],
+  ['liegestuetz_eng', 'Enge Liegestütze', 'Trizeps', 'Körpergewicht', 3, 8, 15, 2.5, 120, 'k'],
+  ['handgelenk', 'Handgelenkcurls', 'Unterarme', 'Kurzhantel', 3, 12, 20, 1, 90],
+  ['handgelenk_ober', 'Handgelenkcurls im Obergriff', 'Unterarme', 'Kurzhantel', 3, 12, 20, 1, 90],
+  ['handgelenk_lh', 'Handgelenkcurls Langhantel', 'Unterarme', 'Langhantel', 3, 12, 20, 2.5, 90, 'b'],
+  ['reverse_curls', 'Reverse Curls', 'Unterarme', 'SZ-Stange', 3, 10, 15, 2.5, 90],
+  ['reverse_curls_kh', 'Reverse Curls Kurzhantel', 'Unterarme', 'Kurzhantel', 3, 10, 15, 1, 90],
+  ['farmers_walk', 'Farmer’s Walk', 'Unterarme', 'Kurzhantel', 3, 30, 60, 2, 90, 's'],
+  ['dead_hang', 'Aushängen an der Stange', 'Unterarme', 'Körpergewicht', 3, 20, 60, 2.5, 90, 'ks'],
   ['kniebeuge', 'Kniebeuge', 'Beine', 'Langhantel', 4, 5, 8, 2.5, 180, 'b'],
   ['frontkniebeuge', 'Frontkniebeuge', 'Beine', 'Langhantel', 3, 5, 8, 2.5, 180, 'b'],
+  ['box_squat', 'Box-Kniebeuge', 'Beine', 'Langhantel', 3, 5, 8, 2.5, 180, 'b'],
+  ['kniebeuge_multi', 'Kniebeuge Multipresse', 'Beine', 'Maschine', 3, 8, 12, 2.5, 120],
+  ['kniebeuge_kh', 'Kniebeuge Kurzhantel', 'Beine', 'Kurzhantel', 3, 8, 12, 2, 120],
+  ['kniebeuge_bw', 'Kniebeuge ohne Gewicht', 'Beine', 'Körpergewicht', 3, 15, 25, 2.5, 90, 'k'],
   ['beinpresse', 'Beinpresse', 'Beine', 'Maschine', 3, 8, 12, 5, 120],
+  ['beinpresse_ein', 'Beinpresse einbeinig', 'Beine', 'Maschine', 3, 8, 12, 5, 120],
   ['hackenschmidt', 'Hackenschmidt-Kniebeuge', 'Beine', 'Maschine', 3, 8, 12, 5, 120],
+  ['pendulum', 'Pendelkniebeuge', 'Beine', 'Maschine', 3, 8, 12, 5, 120],
   ['goblet', 'Goblet Squat', 'Beine', 'Kurzhantel', 3, 8, 12, 2, 90],
+  ['sumo_squat', 'Sumo-Kniebeuge Kurzhantel', 'Beine', 'Kurzhantel', 3, 10, 15, 2, 120],
   ['ausfallschritte', 'Ausfallschritte', 'Beine', 'Kurzhantel', 3, 8, 12, 2, 90],
+  ['ausfall_rueck', 'Ausfallschritte rückwärts', 'Beine', 'Kurzhantel', 3, 8, 12, 2, 120],
+  ['ausfall_gehend', 'Ausfallschritte gehend', 'Beine', 'Kurzhantel', 3, 10, 16, 2, 120],
+  ['ausfall_seit', 'Seitliche Ausfallschritte', 'Beine', 'Kurzhantel', 3, 8, 12, 2, 120],
+  ['ausfall_lh', 'Ausfallschritte Langhantel', 'Beine', 'Langhantel', 3, 8, 12, 2.5, 120, 'b'],
+  ['ausfall_bw', 'Ausfallschritte ohne Gewicht', 'Beine', 'Körpergewicht', 3, 12, 20, 2.5, 120, 'k'],
   ['bulgarian', 'Bulgarische Split-Kniebeuge', 'Beine', 'Kurzhantel', 3, 8, 12, 2, 90],
+  ['split_squat', 'Split-Kniebeuge Kurzhantel', 'Beine', 'Kurzhantel', 3, 8, 12, 2, 120],
   ['stepups', 'Step-ups', 'Beine', 'Kurzhantel', 3, 8, 12, 2, 90],
+  ['pistol', 'Pistol Squats', 'Beine', 'Körpergewicht', 3, 4, 8, 2.5, 180, 'k'],
+  ['sissy', 'Sissy Squats', 'Beine', 'Körpergewicht', 3, 8, 15, 2.5, 120, 'k'],
+  ['jump_squat', 'Sprungkniebeuge', 'Beine', 'Körpergewicht', 3, 8, 12, 2.5, 120, 'k'],
+  ['box_jumps', 'Box Jumps', 'Beine', 'Körpergewicht', 3, 5, 8, 2.5, 180, 'k'],
+  ['wandsitzen', 'Wandsitzen', 'Beine', 'Körpergewicht', 3, 30, 60, 2.5, 90, 'ks'],
   ['beinstrecker', 'Beinstrecker', 'Beine', 'Maschine', 3, 10, 15, 2.5, 60],
+  ['beinstrecker_ein', 'Beinstrecker einbeinig', 'Beine', 'Maschine', 3, 10, 15, 2.5, 90],
+  ['adduktoren', 'Adduktorenmaschine', 'Beine', 'Maschine', 3, 12, 20, 2.5, 90],
   ['rumaenisch', 'Rumänisches Kreuzheben', 'Po & Beinbeuger', 'Langhantel', 3, 8, 10, 2.5, 150, 'b'],
   ['rumaenisch_kh', 'Rumänisches Kreuzheben Kurzhantel', 'Po & Beinbeuger', 'Kurzhantel', 3, 10, 12, 2, 90],
+  ['rumaenisch_ein', 'Rumänisches Kreuzheben einbeinig', 'Po & Beinbeuger', 'Kurzhantel', 3, 8, 12, 2, 120],
+  ['kreuzheben_gestreckt', 'Kreuzheben mit gestreckten Beinen', 'Po & Beinbeuger', 'Langhantel', 3, 8, 10, 2.5, 150, 'b'],
+  ['good_mornings', 'Good Mornings', 'Po & Beinbeuger', 'Langhantel', 3, 8, 12, 2.5, 120, 'b'],
   ['sumo', 'Sumo-Kreuzheben', 'Po & Beinbeuger', 'Langhantel', 3, 5, 8, 5, 180, 'b'],
+  ['sumo_kh', 'Sumo-Kreuzheben Kurzhantel', 'Po & Beinbeuger', 'Kurzhantel', 3, 8, 12, 2, 120],
   ['hip_thrust', 'Hip Thrust', 'Po & Beinbeuger', 'Langhantel', 3, 8, 12, 5, 120, 'b'],
+  ['hip_thrust_kh', 'Hip Thrust Kurzhantel', 'Po & Beinbeuger', 'Kurzhantel', 3, 10, 15, 2, 120],
+  ['hip_thrust_maschine', 'Hip Thrust Maschine', 'Po & Beinbeuger', 'Maschine', 3, 8, 12, 5, 120],
   ['glute_bridge', 'Glute Bridge', 'Po & Beinbeuger', 'Körpergewicht', 3, 12, 20, 2.5, 60, 'k'],
+  ['glute_bridge_ein', 'Glute Bridge einbeinig', 'Po & Beinbeuger', 'Körpergewicht', 3, 10, 15, 2.5, 90, 'k'],
+  ['pull_through', 'Pull-Through am Kabel', 'Po & Beinbeuger', 'Kabel', 3, 12, 15, 2.5, 90],
+  ['glute_kabel', 'Glute Kickbacks am Kabel', 'Po & Beinbeuger', 'Kabel', 3, 12, 15, 2.5, 90],
+  ['donkey_kicks', 'Donkey Kicks', 'Po & Beinbeuger', 'Körpergewicht', 3, 12, 20, 2.5, 90, 'k'],
   ['beinbeuger_liegend', 'Beinbeuger liegend', 'Po & Beinbeuger', 'Maschine', 3, 10, 15, 2.5, 60],
   ['beinbeuger_sitzend', 'Beinbeuger sitzend', 'Po & Beinbeuger', 'Maschine', 3, 10, 15, 2.5, 60],
+  ['beinbeuger_steh', 'Beinbeuger stehend', 'Po & Beinbeuger', 'Maschine', 3, 10, 15, 2.5, 90],
+  ['beinbeuger_kh', 'Beinbeuger Kurzhantel liegend', 'Po & Beinbeuger', 'Kurzhantel', 3, 10, 15, 1, 90],
+  ['nordic', 'Nordic Curls', 'Po & Beinbeuger', 'Körpergewicht', 3, 4, 8, 2.5, 150, 'k'],
   ['abduktoren', 'Abduktorenmaschine', 'Po & Beinbeuger', 'Maschine', 3, 12, 20, 2.5, 60],
+  ['abduktion_kabel', 'Beinabspreizen am Kabel', 'Po & Beinbeuger', 'Kabel', 3, 12, 20, 2.5, 90],
+  ['reverse_hyper', 'Reverse Hyperextensions', 'Po & Beinbeuger', 'Körpergewicht', 3, 12, 15, 2.5, 90, 'k'],
   ['kb_swing', 'Kettlebell Swings', 'Po & Beinbeuger', 'Kettlebell', 3, 12, 20, 4, 60],
+  ['kh_swing', 'Kurzhantel-Swings', 'Po & Beinbeuger', 'Kurzhantel', 3, 12, 20, 2, 90],
   ['waden_stehend', 'Wadenheben stehend', 'Waden', 'Maschine', 4, 10, 15, 5, 60],
   ['waden_sitzend', 'Wadenheben sitzend', 'Waden', 'Maschine', 3, 12, 20, 2.5, 60],
   ['waden_presse', 'Wadenheben an der Beinpresse', 'Waden', 'Maschine', 3, 12, 20, 5, 60],
+  ['waden_kh', 'Wadenheben Kurzhantel', 'Waden', 'Kurzhantel', 4, 12, 20, 2, 90],
+  ['waden_kh_sitz', 'Wadenheben sitzend Kurzhantel', 'Waden', 'Kurzhantel', 3, 12, 20, 2, 90],
+  ['waden_ein', 'Wadenheben einbeinig', 'Waden', 'Körpergewicht', 3, 10, 20, 2.5, 90, 'k'],
+  ['waden_bw', 'Wadenheben ohne Gewicht', 'Waden', 'Körpergewicht', 3, 15, 25, 2.5, 90, 'k'],
+  ['waden_lh', 'Wadenheben Langhantel', 'Waden', 'Langhantel', 3, 10, 15, 2.5, 90, 'b'],
+  ['waden_multi', 'Wadenheben Multipresse', 'Waden', 'Maschine', 3, 10, 15, 5, 90],
+  ['tibialis', 'Schienbeinheben', 'Waden', 'Körpergewicht', 3, 15, 25, 2.5, 90, 'k'],
   ['crunches', 'Crunches', 'Rumpf', 'Körpergewicht', 3, 12, 20, 2.5, 45, 'k'],
+  ['crunch_gewicht', 'Crunches mit Gewicht', 'Rumpf', 'Kurzhantel', 3, 10, 15, 1, 60],
+  ['situps', 'Sit-ups', 'Rumpf', 'Körpergewicht', 3, 12, 20, 2.5, 60, 'k'],
+  ['situps_schraeg', 'Sit-ups auf der Schrägbank', 'Rumpf', 'Körpergewicht', 3, 10, 15, 2.5, 60, 'k'],
   ['kabelcrunch', 'Kabel-Crunches', 'Rumpf', 'Kabel', 3, 10, 15, 2.5, 60],
   ['beinheben', 'Beinheben hängend', 'Rumpf', 'Körpergewicht', 3, 8, 15, 2.5, 60, 'k'],
+  ['knieheben', 'Knieheben hängend', 'Rumpf', 'Körpergewicht', 3, 10, 15, 2.5, 60, 'k'],
+  ['toes_to_bar', 'Toes to Bar', 'Rumpf', 'Körpergewicht', 3, 5, 12, 2.5, 60, 'k'],
   ['ab_roller', 'Ab-Roller', 'Rumpf', 'Körpergewicht', 3, 8, 15, 2.5, 60, 'k'],
   ['russian_twist', 'Russian Twists', 'Rumpf', 'Körpergewicht', 3, 12, 20, 2.5, 45, 'k'],
+  ['russian_kh', 'Russian Twists mit Gewicht', 'Rumpf', 'Kurzhantel', 3, 12, 20, 1, 60],
+  ['seitbeugen', 'Seitbeugen Kurzhantel', 'Rumpf', 'Kurzhantel', 3, 12, 20, 2, 60],
   ['pallof', 'Pallof Press', 'Rumpf', 'Kabel', 3, 10, 15, 2.5, 45],
   ['plank', 'Unterarmstütz (Plank)', 'Rumpf', 'Körpergewicht', 3, 30, 60, 2.5, 60, 'ks'],
   ['seitstuetz', 'Seitstütz', 'Rumpf', 'Körpergewicht', 2, 20, 45, 2.5, 45, 'ks'],
+  ['seitstuetz_heben', 'Seitstütz mit Hüftheben', 'Rumpf', 'Körpergewicht', 2, 10, 20, 2.5, 60, 'k'],
+  ['plank_tippen', 'Plank mit Schultertippen', 'Rumpf', 'Körpergewicht', 3, 16, 30, 2.5, 60, 'k'],
+  ['copenhagen', 'Copenhagen Plank', 'Rumpf', 'Körpergewicht', 2, 15, 30, 2.5, 60, 'ks'],
   ['hollow_hold', 'Hollow Hold', 'Rumpf', 'Körpergewicht', 3, 20, 40, 2.5, 45, 'ks'],
+  ['l_sit', 'L-Sit', 'Rumpf', 'Körpergewicht', 3, 10, 30, 2.5, 60, 'ks'],
   ['beinheben_liegend', 'Beinheben liegend', 'Rumpf', 'Körpergewicht', 3, 10, 20, 2.5, 45, 'k'],
   ['reverse_crunch', 'Reverse Crunches', 'Rumpf', 'Körpergewicht', 3, 10, 20, 2.5, 45, 'k'],
+  ['v_ups', 'Klappmesser', 'Rumpf', 'Körpergewicht', 3, 10, 15, 2.5, 60, 'k'],
+  ['flutter', 'Flutter Kicks', 'Rumpf', 'Körpergewicht', 3, 20, 40, 2.5, 60, 'ks'],
+  ['dead_bug', 'Dead Bug', 'Rumpf', 'Körpergewicht', 3, 10, 20, 2.5, 60, 'k'],
+  ['bird_dog', 'Bird Dog', 'Rumpf', 'Körpergewicht', 3, 10, 20, 2.5, 60, 'k'],
+  ['fersentippen', 'Fersentippen', 'Rumpf', 'Körpergewicht', 3, 16, 30, 2.5, 60, 'k'],
   ['fahrrad_crunch', 'Fahrrad-Crunches', 'Rumpf', 'Körpergewicht', 3, 16, 30, 2.5, 45, 'k'],
   ['knieheben_dip', 'Knieheben am Dip-Barren', 'Rumpf', 'Körpergewicht', 3, 10, 15, 2.5, 60, 'k'],
+  ['beinheben_dip', 'Beinheben am Dip-Barren', 'Rumpf', 'Körpergewicht', 3, 8, 15, 2.5, 60, 'k'],
   ['mountain_climbers', 'Mountain Climbers', 'Rumpf', 'Körpergewicht', 3, 20, 40, 2.5, 45, 'k'],
   ['bauchmaschine', 'Bauchmaschine', 'Rumpf', 'Maschine', 3, 10, 15, 2.5, 60],
+  ['rotation_maschine', 'Rumpfrotation Maschine', 'Rumpf', 'Maschine', 3, 12, 15, 2.5, 60],
+  ['dragon_flag', 'Dragon Flags', 'Rumpf', 'Körpergewicht', 3, 4, 8, 2.5, 60, 'k'],
   ['holzhacker', 'Holzhacker am Kabel', 'Rumpf', 'Kabel', 3, 10, 15, 2.5, 45],
   ['power_clean', 'Umsetzen', 'Ganzkörper', 'Langhantel', 5, 3, 5, 2.5, 150, 'b'],
+  ['hang_clean', 'Umsetzen aus dem Hang', 'Ganzkörper', 'Langhantel', 4, 3, 5, 2.5, 180, 'b'],
+  ['clean_jerk', 'Umsetzen und Stoßen', 'Ganzkörper', 'Langhantel', 4, 2, 4, 2.5, 180, 'b'],
+  ['reissen', 'Reißen', 'Ganzkörper', 'Langhantel', 4, 2, 4, 2.5, 180, 'b'],
+  ['kh_reissen', 'Reißen Kurzhantel einarmig', 'Ganzkörper', 'Kurzhantel', 3, 6, 10, 2, 150],
   ['thruster', 'Thruster', 'Ganzkörper', 'Langhantel', 3, 6, 10, 2.5, 120, 'b'],
-  ['kb_clean_press', 'Kettlebell Clean & Press', 'Ganzkörper', 'Kettlebell', 3, 6, 10, 4, 90]
+  ['thruster_kh', 'Thruster Kurzhantel', 'Ganzkörper', 'Kurzhantel', 3, 8, 12, 2, 120],
+  ['kh_clean_press', 'Kurzhantel Clean & Press', 'Ganzkörper', 'Kurzhantel', 3, 6, 10, 2, 150],
+  ['kb_clean_press', 'Kettlebell Clean & Press', 'Ganzkörper', 'Kettlebell', 3, 6, 10, 4, 90],
+  ['kb_snatch', 'Kettlebell Snatch', 'Ganzkörper', 'Kettlebell', 3, 6, 10, 4, 150],
+  ['turkish', 'Turkish Get-up', 'Ganzkörper', 'Kettlebell', 3, 2, 5, 4, 180],
+  ['burpees', 'Burpees', 'Ganzkörper', 'Körpergewicht', 3, 8, 15, 2.5, 150, 'k'],
+  ['bear_crawl', 'Bärengang', 'Ganzkörper', 'Körpergewicht', 3, 20, 40, 2.5, 90, 'ks'],
+  ['hampelmann', 'Hampelmänner', 'Ganzkörper', 'Körpergewicht', 3, 30, 60, 2.5, 90, 'ks'],
+  ['seilspringen', 'Seilspringen', 'Ganzkörper', 'Körpergewicht', 3, 60, 120, 2.5, 90, 'ks']
 ];
 // Grundübungen: mehrgelenkig, viel Muskelmasse, brauchen längere Pausen
-const COMPOUND = new Set(["bankdruecken", "schraegbank_lh", "negativbank", "bank_kh", "schraeg_kh", "brustpresse", "liegestuetz", "dips", "klimmzuege", "chinups", "rudern_hang", "latziehen", "latziehen_eng", "lh_rudern", "kh_rudern", "kabelrudern", "tbar", "kreuzheben", "ohp", "kh_schulter", "schulter_maschine", "arnold", "landmine", "enges_bank", "bankdips", "kniebeuge", "frontkniebeuge", "beinpresse", "hackenschmidt", "goblet", "ausfallschritte", "bulgarian", "stepups", "rumaenisch", "rumaenisch_kh", "sumo", "hip_thrust", "kb_swing", "power_clean", "thruster", "kb_clean_press"]);
+const COMPOUND = new Set(["bankdruecken", "schraegbank_lh", "negativbank", "bank_kh", "schraeg_kh", "brustpresse", "liegestuetz", "dips", "klimmzuege", "chinups", "rudern_hang", "latziehen", "latziehen_eng", "lh_rudern", "kh_rudern", "kabelrudern", "tbar", "kreuzheben", "ohp", "kh_schulter", "schulter_maschine", "arnold", "landmine", "enges_bank", "bankdips", "kniebeuge", "frontkniebeuge", "beinpresse", "hackenschmidt", "goblet", "ausfallschritte", "bulgarian", "stepups", "rumaenisch", "rumaenisch_kh", "sumo", "hip_thrust", "kb_swing", "power_clean", "thruster", "kb_clean_press", "bank_multi", "schraeg_multi", "negativ_kh", "boden_kh", "squeeze_press", "schraeg_presse", "liegestuetz_knie", "liegestuetz_hand", "liegestuetz_fuss", "liegestuetz_klatsch", "klimm_neutral", "klimm_weit", "klimm_band", "klimm_negativ", "muscle_up", "latziehen_unter", "latziehen_ein", "pendlay", "kh_rudern_beide", "kh_rudern_bank", "renegade", "kabelrudern_weit", "kabelrudern_ein", "rudern_maschine", "kreuzheben_kh", "kreuzheben_trap", "rack_pulls", "ohp_sitzend", "push_press", "kh_schulter_steh", "kh_schulter_ein", "kb_schulter", "schulter_multi", "pike", "handstand_push", "enges_bank_kh", "dip_maschine", "liegestuetz_eng", "box_squat", "kniebeuge_multi", "kniebeuge_kh", "kniebeuge_bw", "beinpresse_ein", "pendulum", "sumo_squat", "ausfall_rueck", "ausfall_gehend", "ausfall_seit", "ausfall_lh", "ausfall_bw", "split_squat", "pistol", "jump_squat", "box_jumps", "rumaenisch_ein", "kreuzheben_gestreckt", "good_mornings", "sumo_kh", "hip_thrust_kh", "hip_thrust_maschine", "pull_through", "kh_swing", "hang_clean", "clean_jerk", "reissen", "kh_reissen", "thruster_kh", "kh_clean_press", "kb_snatch", "turkish", "burpees", "bear_crawl"]);
 // einarmig / einseitig: Wiederholungen je Satz für links und rechts getrennt
-const UNILATERAL = new Set(["kh_rudern", "konzentration", "bulgarian", "stepups", "seitstuetz", "holzhacker"]);
+const UNILATERAL = new Set(["kh_rudern", "konzentration", "bulgarian", "stepups", "seitstuetz", "holzhacker", "latziehen_ein", "renegade", "kabelrudern_ein", "kh_schulter_ein", "kb_schulter", "seitheben_ein", "aussenrot_kh", "aussenrot_kabel", "hammer_quer", "kabelcurls_ein", "bayesian", "scott_kh", "pushdown_ein", "ueberkopf_kh_ein", "kickbacks_kabel", "beinpresse_ein", "split_squat", "pistol", "beinstrecker_ein", "rumaenisch_ein", "glute_bridge_ein", "glute_kabel", "donkey_kicks", "beinbeuger_steh", "abduktion_kabel", "waden_ein", "seitbeugen", "seitstuetz_heben", "copenhagen", "rotation_maschine", "kh_reissen", "kb_snatch", "turkish"]);
 /* Pausen nach Studienlage: Grundübungen brauchen länger als Isolationsübungen, schwere Sätze länger als leichte.
    Zeile: Anzeige, bis Wdh. (untere Grenze des Bereichs), Grundübung, Isolation. Rumpf: immer 1:00. */
 const REST_TABLE = [['bis 5', 5, 180, 150], ['6–8', 8, 150, 120], ['9–12', 12, 120, 120], ['ab 13', 999, 90, 90]];
@@ -678,6 +853,33 @@ function autoRest(lo, typ, group, table) { if (group === 'Rumpf') return 60; con
 const OLD_REST = Object.fromEntries(LIB_RAW.map(r => [r[0], r[8]])); // Standardpausen bis Version 1.2, für die Umstellung
 const LIB = LIB_RAW.map(([id, name, group, eq, sets, lo, hi, inc, rest, f = '']) => { const typ = COMPOUND.has(id) ? 'grund' : 'iso'; return { id, name, group, eq, sets, lo, hi, inc, rest: autoRest(lo, typ, group), bar: f.includes('b'), bw: f.includes('k'), sec: f.includes('s'), typ, uni: UNILATERAL.has(id) }; });
 const libEx = id => LIB.find(x => x.id === id);
+/* ---------- Übungssuche ----------
+   Findet auch Umschreibungen, englische Namen, Mehrzahl und kleine Tippfehler („Seitenheben mit Freihanteln“). */
+const sNorm = x => String(x).toLowerCase().replace(/ß/g, 'ss').replace(/[’'´`]/g, '');
+const sPlain = x => sNorm(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const sText = x => { const a = sPlain(x), b = sNorm(x).replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue'); return [a, a.replace(/-/g, ''), a.replace(/-/g, ' '), b].join(' '); };
+const S_STOP = new Set(['mit', 'am', 'an', 'der', 'die', 'das', 'den', 'dem', 'auf', 'im', 'in', 'und', 'fur', 'fuer', 'zum', 'zur', 'bei', 'mein', 'meine']);
+const _sHay = new Map();
+function searchHay(x) {
+  const k = [x.id, x.name, x.group, x.eq].join('|'); let h = _sHay.get(k);
+  if (!h) { const n = sText(x.name); h = { name: n, all: [n, sText([gLabel(x.group), x.group, x.eq, GROUP_SYN[x.group] || '', EQ_SYN[x.eq] || '', ALIAS[x.id] || ''].join(' '))].join(' ') }; h.words = [...new Set(h.all.split(/[^a-z0-9]+/).filter(w => w.length > 2))]; _sHay.set(k, h); }
+  return h;
+}
+function searchWords(q) { const w = sPlain(q).split(/[^a-z0-9]+/).filter(Boolean), k = w.filter(x => !S_STOP.has(x)); return k.length ? k : w; }
+/* Anzahl der Tippfehler zwischen zwei Wörtern, bricht ab max ab */
+function typos(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let p = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) { const c = [i]; for (let j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; }
+  return p[b.length];
+}
+/* Übungen aus list, beste Treffer zuerst: erst Name, dann Muskel, Gerät und andere Namen */
+function searchEx(list, q, fuzzy) {
+  const ws = searchWords(q); if (!ws.length) return list;
+  const hit = (h, w) => h.all.includes(w) || (fuzzy && w.length > 3 && h.words.some(t => typos(w, t, w.length > 7 ? 2 : 1) <= (w.length > 7 ? 2 : 1)));
+  const rank = h => (h.name.startsWith(ws.join(' ')) ? 0 : ws.every(w => h.name.includes(w)) ? 1 : ws.some(w => h.name.includes(w)) ? 2 : 3);
+  return list.map(x => [x, searchHay(x)]).filter(([, h]) => ws.every(w => hit(h, w))).map(([x, h], i) => [x, rank(h), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(a => a[0]);
+}
 function exd(id, name, sets, lo, hi, inc, rest, o = {}) { return { id, name, sets, lo, hi, inc, rest, bar: !!o.bar, bw: !!o.bw, start: null, group: o.group || '', typ: o.typ || ((o.bar || o.bw) ? 'grund' : 'iso'), uni: !!o.uni, ...(o.sec ? { sec: true } : {}), restManual: false }; }
 function exFromLib(id) { const x = libEx(id); return x ? exd(x.id, x.name, x.sets, x.lo, x.hi, x.inc, x.rest, { bar: x.bar, bw: x.bw, group: x.group, typ: x.typ, uni: x.uni, sec: x.sec }) : null; }
 /* Satz-Anzeige: 20×10, bei einarmig 20×10/9 (links/rechts), KG = nur Körpergewicht */
@@ -693,6 +895,8 @@ function exGroup(e) { if (!e) return ''; if (e.group) return e.group; const x = 
 const stdRest = e => autoRest(e.lo, exTyp(e), exGroup(e));
 /* Pause, die ich von Hand eingestellt habe? Ältere Pläne ohne Angabe: abweichend von der Empfehlung = von Hand */
 const isManual = e => e.restManual === true || (e.restManual == null && e.rest != null && e.rest !== stdRest(e));
+/* Anzeige für einseitige Übungen, passend zum Muskel */
+const uniLabel = e => { const g = exGroup(e); return LEG_GROUPS.includes(g) ? 'einbeinig' : g === 'Rumpf' || g === 'Ganzkörper' ? 'je Seite' : 'einarmig'; };
 function setReps(x) { return x.rl != null && x.rr != null ? x.rl + x.rr : x.r || 0; }
 /* Grund- oder Isolationsübung: eigene Angabe, sonst Bibliothek, sonst Langhantel/Körpergewicht = Grundübung */
 function exTyp(e) { if (e && (e.typ === 'grund' || e.typ === 'iso')) return e.typ; const x = e && libEx(e.id); if (x) return x.typ; return e && (e.bar || e.bw) ? 'grund' : 'iso'; }
@@ -702,7 +906,7 @@ function exTyp(e) { if (e && (e.typ === 'grund' || e.typ === 'iso')) return e.ty
    Schnellkraft (Ganzkörper) zuerst, Bauch zum Schluss, Grundübungen vor Isolation,
    Hilfsmuskeln nach dem Hauptmuskel (Bizeps nach Rücken, Trizeps und Schulterdrücken nach Brust, Trizeps nach Schulterdrücken),
    gleicher Muskel: schwerere Übung (weniger Wiederholungen) zuerst, beim Bauch Halteübungen ans Ende. */
-const ORDER_HELP = { 'Rücken': ['Bizeps'], Brust: ['Trizeps', 'Schultern'], Schultern: ['Trizeps'] };
+const ORDER_HELP = { 'Rücken': ['Bizeps', 'Unterarme'], Brust: ['Trizeps', 'Schultern'], Schultern: ['Trizeps'] };
 function orderLoad(e) { if (exGroup(e) === 'Rumpf') return isSec(e) ? 1 : 0; return isSec(e) ? 999 : Number(e.lo) || 0; }
 /* gehört x vor y? */
 function mustBefore(x, y) {
@@ -723,7 +927,7 @@ function bestOrder(list) {
   return out;
 }
 const ORDER_WHY = 'Grundübungen zuerst, Arme nach Rücken, Brust und Schultern, Bauch zum Schluss.';
-const ORDER_SUBJ = { Bizeps: ['Der Bizeps hilft', 'wäre'], Trizeps: ['Der Trizeps hilft', 'wäre'], Schultern: ['Die Schultern helfen', 'wären'] };
+const ORDER_SUBJ = { Bizeps: ['Der Bizeps hilft', 'wäre'], Trizeps: ['Der Trizeps hilft', 'wäre'], Unterarme: ['Die Unterarme helfen', 'wären'], Schultern: ['Die Schultern helfen', 'wären'] };
 const ORDER_AT = { 'Rücken': 'beim Rückentraining', Brust: 'beim Brusttraining', Schultern: 'beim Schulterdrücken' };
 /* der wichtigste Grund, warum eine Übung weiter nach hinten gehört */
 function orderWhy(list) {
@@ -1401,6 +1605,12 @@ function setExUni(e, v) {
 }
 function removeSet(ei) { const e = S.active.ex[ei]; if (e.sets.length > 1) { const p = e.sets.pop(); const l = e.sets[e.sets.length - 1]; if (p.f && e.amrap && !l.done) l.f = true; touch(); } }
 function removeExercise(ei) { S.active.ex.splice(ei, 1); touch(); }
+/* Übung ist schon im Training: Auswahl schließen und hinscrollen */
+function showExercise(id) {
+  S.sheet = null; commit();
+  const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  setTimeout(() => { const el = document.getElementById('ex-' + id); if (el) el.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' }); }, 120);
+}
 function addExercise(cfg) {
   const a = S.active, t = tpl(a.tpl), inPlan = t && (t.exercises || []).some(c => c.id === cfg.id);
   a.ex.push(buildExercise(cfg, a.id)); S.sheet = null;
@@ -1971,10 +2181,10 @@ function SheetHost() {
   if (sh.type === 'finish') return html`<${FinishSheet} onClose=${close} />`;
   if (sh.type === 'summary') return html`<${SummarySheet} sh=${sh} onClose=${close} />`;
   if (sh.type === 'plates') return html`<${PlateSheet} sh=${sh} onClose=${close} />`;
-  if (sh.type === 'addEx') return html`<${LibrarySheet} title="Übung hinzufügen" exclude=${S.active ? S.active.ex.map(e => e.id) : []} onPick=${c => addExercise(c)} onClose=${close} />`;
+  if (sh.type === 'addEx') return html`<${LibrarySheet} title="Übung hinzufügen" have=${S.active ? S.active.ex.map(e => e.id) : []} onHave=${id => showExercise(id)} onPick=${c => addExercise(c)} onClose=${close} />`;
   if (sh.type === 'libTpl') {
     const t = tpl(sh.id), back = open => { S.sheet = { type: 'tpl', id: sh.id, open }; commit(); };
-    return html`<${LibrarySheet} title=${'Übung für ' + (t ? t.name : 'Einheit')} exclude=${t ? t.exercises.map(e => e.id) : []}
+    return html`<${LibrarySheet} title=${'Übung für ' + (t ? t.name : 'Einheit')} have=${t ? t.exercises.map(e => e.id) : []} onHave=${id => back(id)}
       onPick=${c => { if (t) { t.exercises.push(c); saveSettings(); } back(c.id); }} onClose=${() => back(null)} />`;
   }
   if (sh.type === 'tpl') return html`<${TplSheet} id=${sh.id} openId=${sh.open} onClose=${close} />`;
@@ -2214,7 +2424,7 @@ function ExCard({ a, e, ei, now }) {
     <div class="ex-title"><div class="grow"><div class="h3">${e.name}</div>
       <div class="row wrap" style="gap:4px 8px;margin-top:4px"><span class="tiny faint data" style="letter-spacing:0">${e.sets.length} × ${e.lo}–${e.hi} ${RU(e)}</span>
         ${!quiet(a) && html`<button class="restchip" aria-expanded=${restOpen ? 'true' : 'false'} onClick=${() => setRestOpen(!restOpen)}>Pause ${fmtDur(restFor(e, a))}</button>`}
-        ${e.uni && html`<span class="tag">einarmig</span>`}${e.amrap && html`<span class="tag">letzter Satz max</span>`}</div></div>
+        ${e.uni && html`<span class="tag">${uniLabel(e)}</span>`}${e.amrap && html`<span class="tag">letzter Satz max</span>`}</div></div>
       ${e.bar && html`<button class="btn sm ghost" onClick=${() => { const w = (e.sets.find(s => !s.done) || e.sets[0]).w; S.sheet = { type: 'plates', w: w || S.settings.prefs.bar }; commit(); }}>Scheiben</button>`}
     </div>
     ${restOpen && !quiet(a) && html`<div class="card flat stack" style="gap:8px;padding:12px">
@@ -2226,7 +2436,7 @@ function ExCard({ a, e, ei, now }) {
     </div>`}
     ${e.dropTip && !e.dropTip.done && !quiet(a) && html`<div class="sug low">${I.alert}<span>Starker Abfall (${e.dropTip.from} → ${e.dropTip.to} ${RU(e)}). Mehr Pause hilft meistens.</span></div>
       <div class="row wrap" style="gap:8px"><button class="btn sm" onClick=${() => { setExRest(e, restFor(e, a) + 30); e.dropTip.done = true; touch(); }}>+0:30 Pause für diese Übung</button><button class="btn sm ghost" onClick=${() => { e.dropTip.done = true; touch(); }}>Passt so</button></div>`}
-    ${e.sug && html`<div class=${'sug ' + e.sug.mode}>${sugIcon}<span>${e.sug.text}${e.uni ? ' Es zählt der schwächere Arm.' : ''}</span></div>`}
+    ${e.sug && html`<div class=${'sug ' + e.sug.mode}>${sugIcon}<span>${e.sug.text}${e.uni ? (/[.!?]$/.test(e.sug.text) ? '' : '.') + ' Es zählt die schwächere Seite.' : ''}</span></div>`}
     <div class="sets">
       <div class=${'set head' + (e.uni ? ' uni' : '')} aria-hidden="true"><span></span><span>Vorher</span><span>${e.bw ? '+kg' : 'kg'}</span>${e.uni ? html`<span>Links</span><span>Rechts</span>` : html`<span>${isSec(e) ? 'Sek' : 'Wdh'}</span>`}<span></span></div>
       ${e.sets.map((s, si) => html`<div class=${'set' + (e.uni ? ' uni' : '') + (s.done ? ' done' : '')} key=${si}>
@@ -3013,19 +3223,19 @@ function Onboarding() {
 }
 
 /* ---------- exercise library picker ---------- */
-function LibrarySheet({ title, exclude = [], onPick, onClose }) {
+function LibrarySheet({ title, have = [], onHave, onPick, onClose }) {
   const [q, setQ] = useState(''); const [g, setG] = useState(''); const [eq, setEq] = useState('');
   const [cn, setCn] = useState(''); const [cg, setCg] = useState('Brust'); const [ce, setCe] = useState('Kurzhantel'); const [ct, setCt] = useState(null);
-  const norm = x => String(x).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss');
   const own = [];
   if (S.settings) S.settings.templates.forEach(t => (t.exercises || []).forEach(e => { if (!libEx(e.id) && !own.some(x => x.id === e.id)) own.push({ ...e, eq: e.bw ? 'Körpergewicht' : '', own: true }); }));
   exerciseIndex(S.sessions).forEach(x => { if (!libEx(x.id) && !own.some(y => y.id === x.id)) own.push({ ...exd(x.id, x.name, 3, 8, 12, 2.5, 90, { bw: x.bw }), eq: '', own: true }); });
-  const hay = x => norm([x.name, gLabel(x.group), x.group, x.eq, GROUP_SYN[x.group] || ''].join(' '));
-  const words = norm(q).split(/\s+/).filter(Boolean);
-  const match = x => !exclude.includes(x.id) && (!g || x.group === g) && (!eq || x.eq === eq) && (!words.length || words.every(w => hay(x).includes(w)));
-  const list = [...own.filter(match), ...LIB.filter(match)];
+  const words = searchWords(q), all = [...own, ...LIB], match = x => (!g || x.group === g) && (!eq || x.eq === eq);
+  let list = searchEx(all.filter(match), q), note = null;
+  /* kein Treffer: erst ohne die Filter suchen, dann mit Tippfehlern */
+  if (!list.length && words.length && (g || eq)) { list = searchEx(all, q); if (list.length) note = 'Ohne Filter gefunden'; }
+  if (!list.length && words.length) { list = searchEx(all, q, true); if (list.length) note = 'Ähnliche Übungen'; }
   /* ohne Filter: nach Muskelgruppe gegliedert, damit man z. B. Bauch sofort findet */
-  const sections = !g && !words.length ? [['Eigene Übungen', own.filter(match)], ...GROUPS_UI.map(G => [gLabel(G), LIB.filter(x => x.group === G && match(x))])].filter(s => s[1].length) : [[null, list]];
+  const sections = !g && !words.length ? [['Eigene Übungen', own.filter(match)], ...GROUPS_UI.map(G => [gLabel(G), LIB.filter(x => x.group === G && match(x))])].filter(s => s[1].length) : [[note, list]];
   const pick = x => onPick(x.own ? { ...exd(x.id, x.name, x.sets || 3, x.lo || 8, x.hi || 12, x.inc || 2.5, x.rest || 90, { bar: x.bar, bw: x.bw, group: x.group, typ: exTyp(x), uni: !!x.uni }) } : exFromLib(x.id));
   const typ = ct || (['Langhantel', 'Körpergewicht', 'Kettlebell'].includes(ce) ? 'grund' : 'iso');
   const addCustom = () => {
@@ -3038,12 +3248,12 @@ function LibrarySheet({ title, exclude = [], onPick, onClose }) {
     <input id="lib-search" class="inp" type="search" placeholder="Übung suchen" value=${q} onInput=${e => setQ(e.target.value)} />
     <div class="hscroll" role="group" aria-label="Muskelgruppe">${['', ...GROUPS_UI].map(x => html`<button class=${'chip' + (g === x ? ' on' : '')} aria-pressed=${g === x ? 'true' : 'false'} onClick=${() => setG(x)}>${gLabel(x) || 'Alle'}</button>`)}</div>
     <div class="hscroll" role="group" aria-label="Gerät">${['', ...EQUIP].map(x => html`<button class=${'chip' + (eq === x ? ' on' : '')} onClick=${() => setEq(x)}>${x || 'Jedes Gerät'}</button>`)}</div>
-    <div>${list.length ? sections.map(([h, xs]) => html`${h && html`<h3 class="eyebrow lib-h">${h}</h3>`}${xs.map(x => html`<button class="lib-row" key=${x.id} onClick=${() => pick(x)}>
-        <span><b style="font-weight:600">${x.name}</b><div class="tiny faint">${x.own ? 'Eigene Übung' : gLabel(x.group) + ' · ' + x.eq} · ${x.sets || 3}×${x.lo || 8}–${x.hi || 12}${x.sec ? ' s' : ''}</div></span>
-        <span class="plus" aria-hidden="true">${I.plus}</span></button>`)}`)
+    <div>${list.length ? sections.map(([h, xs]) => html`${h && html`<h3 class="eyebrow lib-h">${h}</h3>`}${xs.map(x => { const has = have.includes(x.id); return html`<button class=${'lib-row' + (has ? ' has' : '')} key=${x.id} onClick=${() => (has ? onHave(x.id) : pick(x))}>
+        <span><b style="font-weight:600">${x.name}</b><div class="tiny faint">${has ? 'Schon in dieser Einheit · ' : ''}${x.own ? 'Eigene Übung' : gLabel(x.group) + ' · ' + x.eq} · ${x.sets || 3}×${x.lo || 8}–${x.hi || 12}${x.sec ? ' s' : ''}</div></span>
+        <span class="plus" aria-hidden="true">${has ? I.check : I.plus}</span></button>`; })}`)
       : html`<p class="small muted">Nichts gefunden. Leg die Übung unten selbst an.</p>`}</div>
     <div class="card flat stack" style="gap:10px"><b class="h3">Eigene Übung</b>
-      <input id="lib-custom-name" class="inp" placeholder="Name, z. B. Turkish Get-up" value=${cn} onInput=${e => setCn(e.target.value)} />
+      <input id="lib-custom-name" class="inp" placeholder="Name, z. B. Zercher-Kniebeuge" value=${cn} onInput=${e => setCn(e.target.value)} />
       <div class="grid2">
         <label class="field"><span>Muskelgruppe</span><select id="lib-custom-group" class="inp" value=${cg} onChange=${e => setCg(e.target.value)}>${GROUPS_UI.map(x => html`<option value=${x}>${gLabel(x)}</option>`)}</select></label>
         <label class="field"><span>Gerät</span><select id="lib-custom-eq" class="inp" value=${ce} onChange=${e => setCe(e.target.value)}>${EQUIP.map(x => html`<option value=${x}>${x}</option>`)}</select></label>
@@ -3339,7 +3549,7 @@ function Plan() {
         <p class="tiny faint" style="margin:0">„Plan neu einrichten“ behält deine Trainings im Verlauf.</p>
       </div></details>
     </section>
-    <p class="tiny faint" style="text-align:center;margin:6px 0 0">Formkurve 1.9.0</p>
+    <p class="tiny faint" style="text-align:center;margin:6px 0 0">Formkurve 1.10.0</p>
   </div>`;
 }
 /* ---------- fertige Einheiten ---------- */
@@ -3395,7 +3605,7 @@ function TplSheet({ id, openId, onClose }) {
       ${t.exercises.length > 1 && html`<p class="tiny faint" style="margin:0 0 4px">Reihenfolge ändern: Griff <span class="inl">${I.grip}</span> halten und ziehen.</p>`}
       <${ReorderList} items=${t.exercises} keyOf=${e => e.id} onMove=${(f, to) => { moveIn(t.exercises, f, to); ch(); }} render=${(e, i, grip) => html`<div class="edit-ex">
         <div class="row">${grip}<button class="grow" style="text-align:left" aria-expanded=${openEx === e.id ? 'true' : 'false'} onClick=${() => setOpenEx(openEx === e.id ? null : e.id)}>
-          <b>${e.name || 'Ohne Namen'}</b><div class="tiny faint data" style="letter-spacing:0">${e.sets} × ${e.lo}–${e.hi} · +${fmtKg(e.inc)} kg · Pause ${fmtDur(restFor(e))} · ${exTyp(e) === 'grund' ? 'Grund' : 'Iso'}${e.uni ? ' · einarmig' : ''}${e.amrap ? ' · max' : ''}${e.bar ? ' · Stange' : ''}${e.bw ? ' · KG' : ''}</div></button>
+          <b>${e.name || 'Ohne Namen'}</b><div class="tiny faint data" style="letter-spacing:0">${e.sets} × ${e.lo}–${e.hi} · +${fmtKg(e.inc)} kg · Pause ${fmtDur(restFor(e))} · ${exTyp(e) === 'grund' ? 'Grund' : 'Iso'}${e.uni ? ' · ' + uniLabel(e) : ''}${e.amrap ? ' · max' : ''}${e.bar ? ' · Stange' : ''}${e.bw ? ' · KG' : ''}</div></button>
           <span class="iconbtn" aria-hidden="true" style="transform:rotate(${openEx === e.id ? 180 : 0}deg)">${I.down}</span></div>
         ${openEx === e.id && html`<div class="stack" style="gap:10px">
           <label class="field"><span>Name</span><input id=${'ex-name-' + e.id} class="inp" value=${e.name} onInput=${ev => { e.name = ev.target.value; ch(); }} /></label>

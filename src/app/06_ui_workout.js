@@ -64,7 +64,7 @@ function ExCard({ a, e, ei, now }) {
     <div class="ex-title"><div class="grow"><div class="h3">${e.name}</div>
       <div class="row wrap" style="gap:4px 8px;margin-top:4px"><span class="tiny faint data" style="letter-spacing:0">${e.sets.length} × ${e.lo}–${e.hi} ${RU(e)}</span>
         ${!quiet(a) && html`<button class="restchip" aria-expanded=${restOpen ? 'true' : 'false'} onClick=${() => setRestOpen(!restOpen)}>Pause ${fmtDur(restFor(e, a))}</button>`}
-        ${e.uni && html`<span class="tag">einarmig</span>`}${e.amrap && html`<span class="tag">letzter Satz max</span>`}</div></div>
+        ${e.uni && html`<span class="tag">${uniLabel(e)}</span>`}${e.amrap && html`<span class="tag">letzter Satz max</span>`}</div></div>
       ${e.bar && html`<button class="btn sm ghost" onClick=${() => { const w = (e.sets.find(s => !s.done) || e.sets[0]).w; S.sheet = { type: 'plates', w: w || S.settings.prefs.bar }; commit(); }}>Scheiben</button>`}
     </div>
     ${restOpen && !quiet(a) && html`<div class="card flat stack" style="gap:8px;padding:12px">
@@ -76,7 +76,7 @@ function ExCard({ a, e, ei, now }) {
     </div>`}
     ${e.dropTip && !e.dropTip.done && !quiet(a) && html`<div class="sug low">${I.alert}<span>Starker Abfall (${e.dropTip.from} → ${e.dropTip.to} ${RU(e)}). Mehr Pause hilft meistens.</span></div>
       <div class="row wrap" style="gap:8px"><button class="btn sm" onClick=${() => { setExRest(e, restFor(e, a) + 30); e.dropTip.done = true; touch(); }}>+0:30 Pause für diese Übung</button><button class="btn sm ghost" onClick=${() => { e.dropTip.done = true; touch(); }}>Passt so</button></div>`}
-    ${e.sug && html`<div class=${'sug ' + e.sug.mode}>${sugIcon}<span>${e.sug.text}${e.uni ? ' Es zählt der schwächere Arm.' : ''}</span></div>`}
+    ${e.sug && html`<div class=${'sug ' + e.sug.mode}>${sugIcon}<span>${e.sug.text}${e.uni ? (/[.!?]$/.test(e.sug.text) ? '' : '.') + ' Es zählt die schwächere Seite.' : ''}</span></div>`}
     <div class="sets">
       <div class=${'set head' + (e.uni ? ' uni' : '')} aria-hidden="true"><span></span><span>Vorher</span><span>${e.bw ? '+kg' : 'kg'}</span>${e.uni ? html`<span>Links</span><span>Rechts</span>` : html`<span>${isSec(e) ? 'Sek' : 'Wdh'}</span>`}<span></span></div>
       ${e.sets.map((s, si) => html`<div class=${'set' + (e.uni ? ' uni' : '') + (s.done ? ' done' : '')} key=${si}>

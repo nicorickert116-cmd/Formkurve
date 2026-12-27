@@ -90,10 +90,10 @@ function SheetHost() {
   if (sh.type === 'finish') return html`<${FinishSheet} onClose=${close} />`;
   if (sh.type === 'summary') return html`<${SummarySheet} sh=${sh} onClose=${close} />`;
   if (sh.type === 'plates') return html`<${PlateSheet} sh=${sh} onClose=${close} />`;
-  if (sh.type === 'addEx') return html`<${LibrarySheet} title="Übung hinzufügen" exclude=${S.active ? S.active.ex.map(e => e.id) : []} onPick=${c => addExercise(c)} onClose=${close} />`;
+  if (sh.type === 'addEx') return html`<${LibrarySheet} title="Übung hinzufügen" have=${S.active ? S.active.ex.map(e => e.id) : []} onHave=${id => showExercise(id)} onPick=${c => addExercise(c)} onClose=${close} />`;
   if (sh.type === 'libTpl') {
     const t = tpl(sh.id), back = open => { S.sheet = { type: 'tpl', id: sh.id, open }; commit(); };
-    return html`<${LibrarySheet} title=${'Übung für ' + (t ? t.name : 'Einheit')} exclude=${t ? t.exercises.map(e => e.id) : []}
+    return html`<${LibrarySheet} title=${'Übung für ' + (t ? t.name : 'Einheit')} have=${t ? t.exercises.map(e => e.id) : []} onHave=${id => back(id)}
       onPick=${c => { if (t) { t.exercises.push(c); saveSettings(); } back(c.id); }} onClose=${() => back(null)} />`;
   }
   if (sh.type === 'tpl') return html`<${TplSheet} id=${sh.id} openId=${sh.open} onClose=${close} />`;

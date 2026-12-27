@@ -21,7 +21,7 @@ Live: https://nicorickert116-cmd.github.io/Formkurve/
 - `src/vendor-htm-preact.js`: Preact + htm (UMD, global `htmPreact`). Nicht anfassen.
 - `src/app/*.js` werden in Namensreihenfolge zu **einem** Skript verbunden. Alles ist global, es gibt keine Imports.
   - `01_core.js`: Hilfsfunktionen, Trainingslogik (`suggest()` = doppelte Progression, `e1rm`)
-  - `02_library.js`: Übungsbibliothek (`LIB_RAW`, Flags: k = Körpergewicht, s = Sekunden/Halteübung), Vorlagen, `READY` (fertige Einheiten), `normalizeSettings`
+  - `02_library.js`: Übungsbibliothek (`LIB_RAW`, Flags: b = Langhantel mit Scheibenrechner, k = Körpergewicht, s = Sekunden/Halteübung; neue Übung zusätzlich in `COMPOUND` bzw. `UNILATERAL` eintragen, wenn sie Grundübung bzw. einseitig ist, und andere Namen in `ALIAS`; IDs nie ändern, daran hängt der Verlauf), Übungssuche (`searchEx`), Vorlagen, `READY` (fertige Einheiten), `normalizeSettings`
   - `03_state.js`: Zustand `S`, Wochenplan, Speicher (IndexedDB), Töne/Vibration, iPhone-Funktionen (Erinnerungen, SideStore-Hinweis, Auto-Backup, Live-Aktivität `liveSync`), Theme/Start
   - `04_actions.js`: Training starten/beenden (`startSession`, `toggleSet`, `finishSession`, `planDiff`), Pausen/Halte-Timer, Box-Timer, Ticker (250 ms), Statistik-Berechnung, Export/Import
   - `05_ui_base.js`: Icons `I`, kleine Komponenten (`Toggle`, `Sheet`), App-Rahmen, Tab „Heute“, Sortierliste

@@ -67,19 +67,19 @@ function Onboarding() {
 }
 
 /* ---------- exercise library picker ---------- */
-function LibrarySheet({ title, exclude = [], onPick, onClose }) {
+function LibrarySheet({ title, have = [], onHave, onPick, onClose }) {
   const [q, setQ] = useState(''); const [g, setG] = useState(''); const [eq, setEq] = useState('');
   const [cn, setCn] = useState(''); const [cg, setCg] = useState('Brust'); const [ce, setCe] = useState('Kurzhantel'); const [ct, setCt] = useState(null);
-  const norm = x => String(x).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss');
   const own = [];
   if (S.settings) S.settings.templates.forEach(t => (t.exercises || []).forEach(e => { if (!libEx(e.id) && !own.some(x => x.id === e.id)) own.push({ ...e, eq: e.bw ? 'Körpergewicht' : '', own: true }); }));
   exerciseIndex(S.sessions).forEach(x => { if (!libEx(x.id) && !own.some(y => y.id === x.id)) own.push({ ...exd(x.id, x.name, 3, 8, 12, 2.5, 90, { bw: x.bw }), eq: '', own: true }); });
-  const hay = x => norm([x.name, gLabel(x.group), x.group, x.eq, GROUP_SYN[x.group] || ''].join(' '));
-  const words = norm(q).split(/\s+/).filter(Boolean);
-  const match = x => !exclude.includes(x.id) && (!g || x.group === g) && (!eq || x.eq === eq) && (!words.length || words.every(w => hay(x).includes(w)));
-  const list = [...own.filter(match), ...LIB.filter(match)];
+  const words = searchWords(q), all = [...own, ...LIB], match = x => (!g || x.group === g) && (!eq || x.eq === eq);
+  let list = searchEx(all.filter(match), q), note = null;
+  /* kein Treffer: erst ohne die Filter suchen, dann mit Tippfehlern */
+  if (!list.length && words.length && (g || eq)) { list = searchEx(all, q); if (list.length) note = 'Ohne Filter gefunden'; }
+  if (!list.length && words.length) { list = searchEx(all, q, true); if (list.length) note = 'Ähnliche Übungen'; }
   /* ohne Filter: nach Muskelgruppe gegliedert, damit man z. B. Bauch sofort findet */
-  const sections = !g && !words.length ? [['Eigene Übungen', own.filter(match)], ...GROUPS_UI.map(G => [gLabel(G), LIB.filter(x => x.group === G && match(x))])].filter(s => s[1].length) : [[null, list]];
+  const sections = !g && !words.length ? [['Eigene Übungen', own.filter(match)], ...GROUPS_UI.map(G => [gLabel(G), LIB.filter(x => x.group === G && match(x))])].filter(s => s[1].length) : [[note, list]];
   const pick = x => onPick(x.own ? { ...exd(x.id, x.name, x.sets || 3, x.lo || 8, x.hi || 12, x.inc || 2.5, x.rest || 90, { bar: x.bar, bw: x.bw, group: x.group, typ: exTyp(x), uni: !!x.uni }) } : exFromLib(x.id));
   const typ = ct || (['Langhantel', 'Körpergewicht', 'Kettlebell'].includes(ce) ? 'grund' : 'iso');
   const addCustom = () => {
@@ -92,12 +92,12 @@ function LibrarySheet({ title, exclude = [], onPick, onClose }) {
     <input id="lib-search" class="inp" type="search" placeholder="Übung suchen" value=${q} onInput=${e => setQ(e.target.value)} />
     <div class="hscroll" role="group" aria-label="Muskelgruppe">${['', ...GROUPS_UI].map(x => html`<button class=${'chip' + (g === x ? ' on' : '')} aria-pressed=${g === x ? 'true' : 'false'} onClick=${() => setG(x)}>${gLabel(x) || 'Alle'}</button>`)}</div>
     <div class="hscroll" role="group" aria-label="Gerät">${['', ...EQUIP].map(x => html`<button class=${'chip' + (eq === x ? ' on' : '')} onClick=${() => setEq(x)}>${x || 'Jedes Gerät'}</button>`)}</div>
-    <div>${list.length ? sections.map(([h, xs]) => html`${h && html`<h3 class="eyebrow lib-h">${h}</h3>`}${xs.map(x => html`<button class="lib-row" key=${x.id} onClick=${() => pick(x)}>
-        <span><b style="font-weight:600">${x.name}</b><div class="tiny faint">${x.own ? 'Eigene Übung' : gLabel(x.group) + ' · ' + x.eq} · ${x.sets || 3}×${x.lo || 8}–${x.hi || 12}${x.sec ? ' s' : ''}</div></span>
-        <span class="plus" aria-hidden="true">${I.plus}</span></button>`)}`)
+    <div>${list.length ? sections.map(([h, xs]) => html`${h && html`<h3 class="eyebrow lib-h">${h}</h3>`}${xs.map(x => { const has = have.includes(x.id); return html`<button class=${'lib-row' + (has ? ' has' : '')} key=${x.id} onClick=${() => (has ? onHave(x.id) : pick(x))}>
+        <span><b style="font-weight:600">${x.name}</b><div class="tiny faint">${has ? 'Schon in dieser Einheit · ' : ''}${x.own ? 'Eigene Übung' : gLabel(x.group) + ' · ' + x.eq} · ${x.sets || 3}×${x.lo || 8}–${x.hi || 12}${x.sec ? ' s' : ''}</div></span>
+        <span class="plus" aria-hidden="true">${has ? I.check : I.plus}</span></button>`; })}`)
       : html`<p class="small muted">Nichts gefunden. Leg die Übung unten selbst an.</p>`}</div>
     <div class="card flat stack" style="gap:10px"><b class="h3">Eigene Übung</b>
-      <input id="lib-custom-name" class="inp" placeholder="Name, z. B. Turkish Get-up" value=${cn} onInput=${e => setCn(e.target.value)} />
+      <input id="lib-custom-name" class="inp" placeholder="Name, z. B. Zercher-Kniebeuge" value=${cn} onInput=${e => setCn(e.target.value)} />
       <div class="grid2">
         <label class="field"><span>Muskelgruppe</span><select id="lib-custom-group" class="inp" value=${cg} onChange=${e => setCg(e.target.value)}>${GROUPS_UI.map(x => html`<option value=${x}>${gLabel(x)}</option>`)}</select></label>
         <label class="field"><span>Gerät</span><select id="lib-custom-eq" class="inp" value=${ce} onChange=${e => setCe(e.target.value)}>${EQUIP.map(x => html`<option value=${x}>${x}</option>`)}</select></label>
