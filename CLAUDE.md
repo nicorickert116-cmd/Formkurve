@@ -27,9 +27,11 @@ Live: https://nicorickert116-cmd.github.io/Formkurve/
   - `05_ui_base.js`: Icons `I`, kleine Komponenten (`Toggle`, `Sheet`), App-Rahmen, Tab „Heute“, Sortierliste
   - `06_ui_workout.js`: Trainingsansicht (Übungskarten, Pausen-Leiste `RestDock`/`HoldDock`), Boxen, Ausdauer, Sheets (Abschluss mit „Für nächstes Mal übernehmen?“)
   - `07_track.js`: GPS-Tracking für Ausdauer
+  - `07_video.js`: Übungsvideos (`VIDEO`-Tabelle je Übungs-ID, kleines Bild `ExVid` in der Übungskarte, großes Sheet `VideoSheet`). Nur die Übung, die dran ist, spielt; ohne Eintrag sieht die Karte aus wie vorher
   - `08_ui_data.js`: Verlauf, Diagramme, Formkurve-Diagramm
   - `09_onboarding.js`: Ersteinrichtung, Übungsauswahl (Suche nach Muskelgruppe), Installationshilfe, Nachtragen
   - `10_stats_plan.js`: Statistik-Seite, Plan & Einstellungen, fertige Einheiten (`ReadySheet`), Geräte je Einheit (`DeviceSheet`), Fußzeile mit Versionsnummer
+- Übungsvideos liegen in `video/`: `<Übungs-ID>-<Fassung>.mp4` (540 × 810, eine nahtlose Wiederholung, ohne Ton, etwa 230 KB) und `.webp` (300 × 450, Standbild in angespannter Position). Neues Video: beide Dateien ablegen, in `VIDEO` eintragen, das Standbild in `ASSETS` in `sw.js` aufnehmen (`build.py` prüft das). Ersetztes Video: Fassung `v` erhöhen, nie eine Datei unter gleichem Namen austauschen. Die mp4 speichert die App selbst im Cache `fk-video`; der bleibt bei Updates erhalten und enthält keine Nutzerdaten.
 - Muster: Zustand in `S` ändern, dann `commit()` (neu zeichnen) bzw. `touch()` (laufendes Training speichern) oder `saveSettings()`.
 
 ## Version und Veröffentlichen

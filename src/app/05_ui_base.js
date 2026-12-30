@@ -100,6 +100,7 @@ function SheetHost() {
   if (sh.type === 'dev') return html`<${DeviceSheet} id=${sh.id} onClose=${sh.back ? () => { S.sheet = { type: 'tpl', id: sh.id }; commit(); } : close} />`;
   if (sh.type === 'install') return html`<${InstallSheet} onClose=${close} />`;
   if (sh.type === 'logPick') return html`<${LogPickSheet} sh=${sh} onClose=${close} />`;
+  if (sh.type === 'video') return html`<${VideoSheet} sh=${sh} onClose=${close} />`;
   if (sh.type === 'order') return html`<${OrderSheet} onClose=${close} />`;
   if (sh.type === 'day') return html`<${DaySheet} sh=${sh} onClose=${close} />`;
   if (sh.type === 'ready') return html`<${ReadySheet} onClose=${close} />`;

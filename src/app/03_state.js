@@ -428,6 +428,7 @@ async function boot() {
   if (Cap()) S.standalone = true; // in der iPhone-App gibt es nichts zu installieren
   S.loaded = true; applyTheme(); commit();
   if (S.active) { toast('Dein Training läuft weiter'); resumeTrackingAfterReload(); }
+  if (S.settings) setTimeout(vidPrefetch, 4000); // Übungsvideos für offline speichern
   if (Cap() && S.settings) { if (!S.meta.sideAt) { S.meta.sideAt = Date.now(); saveMeta(); } prepNotifSounds(); planReminders(); setTimeout(() => autoBackup(), 5000); }
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     try {

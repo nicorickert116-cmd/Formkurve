@@ -1,6 +1,7 @@
 /* Formkurve service worker: keeps the app usable offline. Bump VERSION after changing files. */
-const VERSION = 'formkurve-v1.11.0';
-const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
+const VERSION = 'formkurve-v1.12.0';
+const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png',
+  './video/klimmzuege-1.webp', './video/kh_curls-1.webp', './video/hammercurls-1.webp', './video/kh_rudern-1.webp', './video/latziehen-1.webp'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
@@ -12,6 +13,7 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  if (new URL(req.url).pathname.endsWith('.mp4')) return; // Übungsvideos speichert die App selbst (07_video.js, Speicher 'fk-video')
   const nav = req.mode === 'navigate';
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);

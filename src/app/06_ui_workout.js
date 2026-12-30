@@ -63,7 +63,7 @@ function ExCard({ a, e, ei, now }) {
   return html`<div id=${'ex-' + e.id} class=${'card ex' + (now ? ' now' : '')}>
     ${now && html`<div class="eyebrow now-tag">Jetzt dran</div>`}
     ${allDone && open && !quiet(a) && html`<button class="link" style="align-self:flex-start" onClick=${() => setOpen(false)}>Einklappen</button>`}
-    <div class="ex-title"><div class="grow"><div class="h3">${e.name}</div>
+    <div class="ex-title">${VIDEO[e.id] && html`<${ExVid} id=${e.id} name=${e.name} live=${now} />`}<div class="grow"><div class="h3">${e.name}</div>
       <div class="row wrap" style="gap:4px 8px;margin-top:4px"><span class="tiny faint data" style="letter-spacing:0">${e.sets.length} × ${e.lo}–${e.hi} ${RU(e)}</span>
         ${!quiet(a) && html`<button class="restchip" aria-expanded=${restOpen ? 'true' : 'false'} onClick=${() => { setRestOpen(!restOpen); setDevOpen(false); }}>Pause ${fmtDur(restFor(e, a))}</button>`}
         ${devs && html`<button class="restchip dev" aria-expanded=${devOpen ? 'true' : 'false'} aria-label=${'Gerät: ' + devLabel(e.id) + ', ändern'} onClick=${() => { setDevOpen(!devOpen); setRestOpen(false); }}>${devLabel(e.id)}${I.down}</button>`}
