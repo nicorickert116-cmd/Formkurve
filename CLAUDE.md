@@ -39,7 +39,7 @@ Live: https://nicorickert116-cmd.github.io/Formkurve/
 1. Version erhöhen, an **zwei** Stellen gleich: `sw.js` (`VERSION = 'formkurve-vX.Y.Z'`) und die Fußzeile „Formkurve X.Y.Z“ in `src/app/10_stats_plan.js`. `build.py` bricht ab, wenn beide nicht übereinstimmen. Ohne neue Version kommt das Update wegen des Service Workers nicht an.
 2. `python3 build.py`, dann `python3 werkzeug/datentest.py --bilder <Ordner>`. Er findet auch Syntaxfehler, fehlende Übungs-IDs, eine vergessene Versionsnummer, kaputte Backups und Fehlermeldungen. Die Bildschirmfotos ansehen.
 3. Die neue Funktion selbst zusätzlich prüfen (siehe Prüfliste), der Datentest kennt sie nicht.
-4. Safari-Technik prüfen, denn die iPhone-App läuft mit WebKit und nicht mit Chrome: committen, `git push -f origin HEAD:pruefung`, auf den Workflow „Datentest“ warten (`gh run list --workflow datentest.yml`). Erst wenn beide Läufe grün sind, weiter. Danach den Branch `pruefung` löschen.
+4. Safari-Technik prüfen, denn die iPhone-App läuft mit WebKit und nicht mit Chrome: committen, `git push -f origin HEAD:pruefung`, auf den Workflow „Datentest“ warten (`gh run list --workflow datentest.yml`). Erst wenn beide Läufe grün sind, weiter. Der Branch `pruefung` bleibt liegen und wird beim nächsten Mal überschrieben. Bei reinen Text- oder Werkzeugänderungen ohne neue App-Version ist dieser Schritt nicht nötig.
 5. Auf `main` pushen. GitHub Pages veröffentlicht automatisch (`pages-build-deployment`, dauert etwa 1 Minute).
 
 ### Prüfliste, bevor Nico etwas zu sehen bekommt
