@@ -12,7 +12,7 @@ Live: https://nicorickert116-cmd.github.io/Formkurve/
 ## Oberste Regel: Seine Daten dürfen nie verloren gehen
 - Gespeichert wird lokal: IndexedDB `formkurve` (Stores: `kv` für Einstellungen und Metadaten, `sessions` für Trainings), Fallback localStorage mit Präfix `formkurve.`.
 - Datenformat nur abwärtskompatibel ändern: neue Felder optional, alte Werte weiter lesen (`normalizeSettings` in `02_library.js` ergänzt fehlende Felder). Nie Daten beim Start löschen oder umbenennen ohne Migration.
-- Vor jedem Deploy prüfen: Die alte Version mit Testdaten öffnen, dann die neue laden. Alle Einheiten, Verlauf und Einstellungen müssen noch da sein.
+- Vor jedem Push auf `main` den Datentest laufen lassen (`python3 werkzeug/datentest.py`, etwa 25 Sekunden). Er legt in der Live-Version Plan, Verlauf und ein laufendes Training an, lädt die neue Version und vergleicht alles. Endet er nicht mit „ALLES GUT“, wird nicht hochgeladen. Keinen eigenen Test dafür schreiben. Kommt ein neues Datenfeld oder eine neue Datenart dazu, in `ANLEGEN` im Test ergänzen.
 - In der iPhone-App gibt es zusätzlich ein automatisches Backup unter Dateien → Auf meinem iPhone → Formkurve → Formkurve-Backups.
 
 ## Aufbau (kein npm, kein Bundler)
@@ -32,12 +32,21 @@ Live: https://nicorickert116-cmd.github.io/Formkurve/
   - `09_onboarding.js`: Ersteinrichtung, Übungsauswahl (Suche nach Muskelgruppe), Installationshilfe, Nachtragen
   - `10_stats_plan.js`: Statistik-Seite, Plan & Einstellungen, fertige Einheiten (`ReadySheet`), Geräte je Einheit (`DeviceSheet`), Fußzeile mit Versionsnummer
 - Übungsvideos liegen in `video/`: `<Übungs-ID>-<Fassung>.mp4` (540 × 810, eine nahtlose Wiederholung, ohne Ton, etwa 230 KB) und `.webp` (300 × 450, Standbild in angespannter Position). Neues Video: beide Dateien ablegen, in `VIDEO` eintragen, das Standbild in `ASSETS` in `sw.js` aufnehmen (`build.py` prüft das). Ersetztes Video: Fassung `v` erhöhen, nie eine Datei unter gleichem Namen austauschen. Die mp4 speichert die App selbst im Cache `fk-video`; der bleibt bei Updates erhalten und enthält keine Nutzerdaten.
+- `werkzeug/` enthält nur Prüfprogramme für Claude, nichts davon läuft in der App.
 - Muster: Zustand in `S` ändern, dann `commit()` (neu zeichnen) bzw. `touch()` (laufendes Training speichern) oder `saveSettings()`.
 
 ## Version und Veröffentlichen
 1. Version erhöhen, an **zwei** Stellen gleich: `sw.js` (`VERSION = 'formkurve-vX.Y.Z'`) und die Fußzeile „Formkurve X.Y.Z“ in `src/app/10_stats_plan.js`. `build.py` bricht ab, wenn beide nicht übereinstimmen. Ohne neue Version kommt das Update wegen des Service Workers nicht an.
-2. `python3 build.py`, dann prüfen: `node --check` auf das Skript (z. B. den Teil zwischen dem letzten `<script>` und `</script>` in eine .js-Datei schreiben) und wenn möglich mit Playwright öffnen, ohne Fehler in der Konsole.
-3. Auf `main` committen und pushen. GitHub Pages veröffentlicht automatisch (`pages-build-deployment`, dauert etwa 1 Minute).
+2. `python3 build.py`, dann `python3 werkzeug/datentest.py --bilder <Ordner>`. Er findet auch Syntaxfehler, fehlende Übungs-IDs, eine vergessene Versionsnummer, kaputte Backups und Fehlermeldungen. Die Bildschirmfotos ansehen.
+3. Die neue Funktion selbst zusätzlich prüfen (siehe Prüfliste), der Datentest kennt sie nicht.
+4. Safari-Technik prüfen, denn die iPhone-App läuft mit WebKit und nicht mit Chrome: committen, `git push -f origin HEAD:pruefung`, auf den Workflow „Datentest“ warten (`gh run list --workflow datentest.yml`). Erst wenn beide Läufe grün sind, weiter. Danach den Branch `pruefung` löschen.
+5. Auf `main` pushen. GitHub Pages veröffentlicht automatisch (`pages-build-deployment`, dauert etwa 1 Minute).
+
+### Prüfliste, bevor Nico etwas zu sehen bekommt
+- Neue Funktion einmal ganz durchgespielt, mit Bildschirmfotos in 390 × 844, hell und dunkel. Fotos wirklich angesehen: Text abgeschnitten, überlappt, zu klein?
+- Randfälle: kein Verlauf, sehr lange Übungsnamen, laufendes Training, ohne Internet.
+- Bilder und Videos: `python3 werkzeug/videopruefung.py <Dateien> --aus <Ordner>`, alle Bögen ansehen und die Liste in der Projektdatei `claude/plan-uebungsvideos.md` abarbeiten.
+- Nur „fertig“ sagen, was geprüft ist. Dazusagen, was offen ist, vor allem: Auf Nicos iPhone selbst kann Claude nicht testen.
 
 ## iPhone-App (Ordner `app/`)
 - Capacitor 8. `server.url` zeigt auf die Live-Seite, deshalb braucht eine Inhaltsänderung **keine** neue App.

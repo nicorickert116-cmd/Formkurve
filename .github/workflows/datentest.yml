@@ -1,0 +1,35 @@
+# Prüft vor dem Veröffentlichen, ob Nicos Daten beim Update erhalten bleiben,
+# in Chrome und in WebKit (der Technik hinter Safari und der iPhone-App).
+# Startet nur beim Push auf den Branch "pruefung", siehe CLAUDE.md. An der App ändert er nichts.
+name: Datentest
+on:
+  push:
+    branches: [pruefung]
+permissions:
+  contents: read
+concurrency:
+  group: datentest
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Live-Version zum Vergleich holen
+        run: git fetch --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install playwright && python -m playwright install --with-deps ${{ matrix.browser }}
+      - run: python werkzeug/datentest.py --browser ${{ matrix.browser }} --bilder bilder
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bilder-${{ matrix.browser }}
+          path: bilder
+          retention-days: 7
