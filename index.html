@@ -3096,7 +3096,7 @@ function TrackCard({ a }) {
 
 
 /* ---------- Übungsvideos ----------
-   Kurze Schleifen ohne Ton mit dem Avatar. Dateien: video/<id>-<v>.mp4 (540 × 810, eine Wiederholung, etwa 230 KB) und video/<id>-<v>.webp (Standbild).
+   Kurze Schleifen ohne Ton mit dem Avatar. Dateien: video/<id>-<v>.mp4 (540 × 810, eine Wiederholung, etwa 230 bis 300 KB) und video/<id>-<v>.webp (Standbild).
    v = Fassung: bei einem neuen Video erhöhen, die Dateinamen sind dauerhaft gespeichert. z = Vergrößerung im kleinen Bild, x/y = Mittelpunkt davon in Prozent.
    Neues Video: Dateien ablegen, hier eintragen, das Standbild zusätzlich in ASSETS in sw.js aufnehmen (build.py prüft das). */
 const VIDEO = {
@@ -3104,7 +3104,11 @@ const VIDEO = {
   kh_curls: { v: 1, z: 1.5, x: 50, y: 5 },
   hammercurls: { v: 1, z: 1.5, x: 50, y: 5 },
   kh_rudern: { v: 1, z: 1.35, x: 58, y: 42 },
-  latziehen: { v: 1, z: 1.4, x: 50, y: 42 }
+  latziehen: { v: 1, z: 1.4, x: 50, y: 42 },
+  pushdown: { v: 1, z: 1.7, x: 49, y: 14 },
+  seitheben_maschine: { v: 1, z: 1.25, x: 55, y: 57 },
+  butterfly: { v: 1, z: 1.3, x: 32, y: 38 },
+  schulter_maschine: { v: 1, z: 1.4, x: 56, y: 9 }
 };
 const VID_CACHE = 'fk-video';                                                  // eigener Speicher, bleibt bei App-Updates erhalten
 const vidFile = (id, art) => 'video/' + id + '-' + VIDEO[id].v + '.' + art;
@@ -3805,7 +3809,7 @@ function Plan() {
         <p class="tiny faint" style="margin:0">„Plan neu einrichten“ behält deine Trainings im Verlauf.</p>
       </div></details>
     </section>
-    <p class="tiny faint" style="text-align:center;margin:6px 0 0">Formkurve 1.12.0</p>
+    <p class="tiny faint" style="text-align:center;margin:6px 0 0">Formkurve 1.13.0</p>
   </div>`;
 }
 /* ---------- fertige Einheiten ---------- */
