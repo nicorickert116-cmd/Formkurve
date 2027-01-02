@@ -6,12 +6,16 @@ const VIDEO = {
   klimmzuege: { v: 1, z: 1.5, x: 50, y: 7 },
   kh_curls: { v: 1, z: 1.5, x: 50, y: 5 },
   hammercurls: { v: 1, z: 1.5, x: 50, y: 5 },
-  kh_rudern: { v: 1, z: 1.35, x: 58, y: 42 },
+  kh_rudern: { v: 2, z: 1.35, x: 58, y: 42 },
   latziehen: { v: 1, z: 1.4, x: 50, y: 42 },
   pushdown: { v: 1, z: 1.7, x: 49, y: 14 },
   seitheben_maschine: { v: 1, z: 1.25, x: 55, y: 57 },
   butterfly: { v: 1, z: 1.3, x: 32, y: 38 },
-  schulter_maschine: { v: 1, z: 1.4, x: 56, y: 9 }
+  schulter_maschine: { v: 1, z: 1.4, x: 56, y: 9 },
+  brustpresse: { v: 1, z: 1.38, x: 47, y: 40 },
+  schraeg_presse: { v: 1, z: 1.42, x: 51, y: 50 },
+  seitheben: { v: 1, z: 1.13, x: 48, y: 49 },
+  bank_kh: { v: 1, z: 1.14, x: 53, y: 69 }
 };
 const VID_CACHE = 'fk-video';                                                  // eigener Speicher, bleibt bei App-Updates erhalten
 const vidFile = (id, art) => 'video/' + id + '-' + VIDEO[id].v + '.' + art;

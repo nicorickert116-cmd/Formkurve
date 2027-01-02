@@ -1,8 +1,9 @@
 /* Formkurve service worker: keeps the app usable offline. Bump VERSION after changing files. */
-const VERSION = 'formkurve-v1.13.0';
+const VERSION = 'formkurve-v1.14.0';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png',
-  './video/klimmzuege-1.webp', './video/kh_curls-1.webp', './video/hammercurls-1.webp', './video/kh_rudern-1.webp', './video/latziehen-1.webp',
-  './video/pushdown-1.webp', './video/seitheben_maschine-1.webp', './video/butterfly-1.webp', './video/schulter_maschine-1.webp'];
+  './video/klimmzuege-1.webp', './video/kh_curls-1.webp', './video/hammercurls-1.webp', './video/kh_rudern-2.webp', './video/latziehen-1.webp',
+  './video/pushdown-1.webp', './video/seitheben_maschine-1.webp', './video/butterfly-1.webp', './video/schulter_maschine-1.webp',
+  './video/brustpresse-1.webp', './video/schraeg_presse-1.webp', './video/seitheben-1.webp', './video/bank_kh-1.webp'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });

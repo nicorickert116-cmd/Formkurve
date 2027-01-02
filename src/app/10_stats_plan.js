@@ -249,7 +249,7 @@ function Plan() {
         <p class="tiny faint" style="margin:0">„Plan neu einrichten“ behält deine Trainings im Verlauf.</p>
       </div></details>
     </section>
-    <p class="tiny faint" style="text-align:center;margin:6px 0 0">Formkurve 1.13.0</p>
+    <p class="tiny faint" style="text-align:center;margin:6px 0 0">Formkurve 1.14.0</p>
   </div>`;
 }
 /* ---------- fertige Einheiten ---------- */
